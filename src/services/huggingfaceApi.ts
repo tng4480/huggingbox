@@ -6,7 +6,7 @@ const PAGE_SIZE = 24;
 export interface FetchModelsParams {
   search?: string;
   pipeline_tag?: string;
-  page?: number;
+  cursor?: string;
   limit?: number;
   sort?: 'trendingScore' | 'downloads' | 'likes' | 'lastModified';
 }
@@ -29,23 +29,25 @@ export interface ModelFormatInfo {
   recommendationReason: string | null;
 }
 
-export async function fetchModels(
+export async function fetchModelPage(
   params: FetchModelsParams = {},
   hfToken?: string,
   signal?: AbortSignal
-): Promise<HFModel[]> {
-  const { search, pipeline_tag, page = 0, limit = PAGE_SIZE, sort = 'trendingScore' } = params;
+): Promise<{ models: HFModel[]; next: string | null }> {
+  const { search, pipeline_tag, cursor, limit = PAGE_SIZE, sort = 'trendingScore' } = params;
 
   const query = new URLSearchParams();
   if (search) query.set('search', search);
   if (pipeline_tag) query.set('pipeline_tag', pipeline_tag);
   query.set('limit', String(limit));
-  query.set('offset', String(page * limit));
+  if (cursor) query.set('cursor', cursor);
   query.set('sort', sort);
   query.set('direction', '-1');
-  // Request full metadata
-  query.set('full', 'true');
-  query.set('config', 'true');
+  // Keep configs and readmes off the browse path. Tensor dtypes enable better
+  // size estimates even when names don't contain a parameter count.
+  for (const field of ['author', 'downloads', 'lastModified', 'pipeline_tag', 'tags', 'siblings', 'safetensors']) {
+    query.append('expand', field);
+  }
 
   const headers: HeadersInit = {};
   if (hfToken) headers['Authorization'] = `Bearer ${hfToken}`;
@@ -54,7 +56,10 @@ export async function fetchModels(
   if (!res.ok) throw new Error(`HF API error: ${res.status}`);
 
   const data: HFModel[] = await res.json();
-  return data;
+  // Rebuild requests against our pinned origin, never forward credentials to a Link URL.
+  const link = res.headers.get('link')?.match(/<([^>]+)>;\s*rel="next"/i)?.[1];
+  const next = link ? new URL(link, HF_API_BASE).searchParams.get('cursor') : null;
+  return {models: data.map(m => ({...m, modelId: m.modelId ?? m.id})), next};
 }
 
 export async function fetchModelDetail(
@@ -102,16 +107,36 @@ export const GGUF_RAM_MULTIPLIER = 1.2;
 // ~Q4_K_M bytes per parameter, used only when real file sizes are unavailable.
 const GGUF_BYTES_PER_PARAM = 0.65;
 
+// Hub responses are immutable snapshots. Reuse file summaries across filtering,
+// sorting and card rendering without retaining discarded result pages.
+const ggufCache = new WeakMap<HFModel, GgufFileInfo[]>();
+const weightsCache = new WeakMap<HFModel, number>();
+
 /** All loadable GGUF files in the repo, smallest first. Projector (mmproj) and imatrix calibration files are not models and are excluded. */
 export function getGgufFiles(model: HFModel): GgufFileInfo[] {
-  return (model.siblings ?? [])
-    .filter((f) => f.rfilename.toLowerCase().endsWith('.gguf') && !/mmproj|imatrix/i.test(f.rfilename))
-    .map((f) => ({
-      name: f.rfilename,
-      size: siblingSize(f),
-      quant: (f.rfilename.match(QUANT_RE)?.[1] ?? 'GGUF').toUpperCase(),
-    }))
-    .sort((a, b) => a.size - b.size || a.name.localeCompare(b.name));
+  const cached = ggufCache.get(model);
+  if (cached) return cached;
+  const files = (model.siblings ?? []).filter(f => /\.gguf$/i.test(f.rfilename) && !/mmproj|imatrix/i.test(f.rfilename));
+  const result: GgufFileInfo[] = [];
+  const bundles = new Map<string, Sibling[]>();
+  for (const file of files) {
+    const match = file.rfilename.match(/^(.+)-\d{5}-of-(\d{5})\.gguf$/i);
+    const key = match ? match[1] + '-of-' + match[2] : file.rfilename;
+    const group = bundles.get(key) ?? [];
+    group.push(file);
+    bundles.set(key, group);
+  }
+  for (const group of bundles.values()) {
+    // The downloader fetches every shard. Only the first shard is loadable.
+    const name = group.map(f => f.rfilename).sort()[0];
+    const split = name.match(/-(\d{5})-of-(\d{5})\.gguf$/i);
+    if (split && (Number(split[1]) !== 1 || Number(split[2]) !== group.length)) continue;
+    const size = group.every(f => siblingSize(f) > 0) ? group.reduce((n, f) => n + siblingSize(f), 0) : 0;
+    result.push({name, size, quant: (name.match(QUANT_RE)?.[1] ?? 'GGUF').toUpperCase()});
+  }
+  result.sort((a, b) => a.size - b.size || a.name.localeCompare(b.name));
+  ggufCache.set(model, result);
+  return result;
 }
 
 /** The GGUF file that will be used: the user's pick if valid, otherwise a sensible default. */
@@ -127,42 +152,59 @@ export function resolveGgufFile(model: HFModel, selected?: string | null): GgufF
   return files[Math.floor(files.length / 2)];
 }
 
+/** Suggest a smaller file only when the current choice exceeds the comfortable budget. */
+export function recommendGguf(model: HFModel, totalRam: number, selected?: string | null) {
+  const current = resolveGgufFile(model, selected);
+  const budget = totalRam * 0.6 / GGUF_RAM_MULTIPLIER;
+  if (!current?.size || !budget || current.size < budget) return null;
+  const options = getGgufFiles(model).filter(file => file.size > 0 && file.size < budget);
+  for (const quant of DEFAULT_QUANT_ORDER) {
+    const option = options.find(file => file.quant === quant);
+    if (option) return option;
+  }
+  return options[options.length - 1] ?? null;
+}
+
 export function hasGgufFiles(model: HFModel): boolean {
   return getGgufFiles(model).length > 0;
 }
 
-/** True when the size is a name-based guess rather than real file sizes from Hugging Face. */
-export function isModelSizeEstimated(model: HFModel): boolean {
-  const ggufs = getGgufFiles(model);
-  if (ggufs.length > 0) return ggufs.every((f) => f.size === 0);
-  if ((model.siblings ?? []).some((f) => siblingSize(f) > 0)) return false;
-  const safetensorsTotal = (model as HFModelDetail).safetensors?.total;
-  return !(typeof safetensorsTotal === 'number' && safetensorsTotal > 0);
+// Mirror the downloader's preference for a single runtime / weights family.
+function weightBytes(model: HFModel): number {
+  const cached = weightsCache.get(model);
+  if (cached !== undefined) return cached;
+  const files = model.siblings ?? [];
+  const onnx = getModelFormatInfo(model).recommendedRuntime === 'onnxruntime';
+  let weights = onnx
+    ? files.filter(f => /\.(onnx|onnx_data|ort)$/i.test(f.rfilename))
+    : files.filter(f => !/^(onnx\/|openvino\/|\.)/i.test(f.rfilename) && /\.safetensors$/i.test(f.rfilename));
+  if (!onnx && !weights.length) weights = files.filter(f => /\.(bin|pt|pth)$/i.test(f.rfilename));
+  if (!onnx && weights.some(f => !f.rfilename.includes('.fp16.'))) weights = weights.filter(f => !f.rfilename.includes('.fp16.'));
+  const bytes = weights.every(f => siblingSize(f) > 0) ? weights.reduce((n, f) => n + siblingSize(f), 0) : 0;
+  weightsCache.set(model, bytes);
+  return bytes;
 }
 
-/**
- * Estimate the size in bytes of what will actually be loaded.
- * GGUF repos hold many alternative quantizations of one model, so only the
- * selected file counts, never the sum of all of them.
- */
+export function isModelSizeEstimated(model: HFModel, selected?: string | null): boolean {
+  const file = resolveGgufFile(model, selected);
+  return !(file ? file.size : weightBytes(model));
+}
+
 export function estimateModelSize(model: HFModel, selectedGguf?: string | null): number {
-  const ggufs = getGgufFiles(model);
-  if (ggufs.length > 0 && ggufs.some((f) => f.size > 0)) {
-    return resolveGgufFile(model, selectedGguf)?.size ?? 0;
-  }
-
-  if (ggufs.length === 0) {
-    const fromSiblings = (model.siblings ?? []).reduce((acc, f) => acc + siblingSize(f), 0);
-    if (fromSiblings > 0) return fromSiblings;
-
-    const safetensorsTotal = (model as HFModelDetail).safetensors?.total;
-    if (typeof safetensorsTotal === 'number' && safetensorsTotal > 0) {
-      return safetensorsTotal;
+  const gguf = resolveGgufFile(model, selectedGguf);
+  if (gguf?.size) return gguf.size;
+  if (!gguf) {
+    const size = weightBytes(model);
+    if (size) return size;
+    // The Hub reports element counts, not bytes. Unknown types use a conservative fp16 estimate.
+    const info = (model as HFModelDetail).safetensors as {total: number; parameters?: Record<string, number>} | undefined;
+    if (info && info.total > 0) {
+      const sizes: Record<string, number> = {F64: 8, I64: 8, U64: 8, F32: 4, U32: 4, I32: 4, U8: 1, I8: 1, BOOL: 1, F8_E4M3: 1, F8_E5M2: 1};
+      return Object.entries(info.parameters ?? {}).reduce((sum, [dtype, count]) => sum + count * (sizes[dtype] ?? 2), 0) || info.total * 2;
     }
   }
-
   // No real sizes available: guess from the parameter count in the name.
-  const idLike = (model.modelId || model.id || '').toLowerCase();
+  const idLike = (model.modelId || model.id || '').split('/').pop() ?? '';
   const match = idLike.match(/(\d+(?:\.\d+)?)\s*([bm])(?![a-z])/i);
   if (!match) return 0;
   const count = Number(match[1]);
@@ -170,7 +212,7 @@ export function estimateModelSize(model: HFModel, selectedGguf?: string | null):
   const scale = match[2].toLowerCase() === 'b' ? 1_000_000_000 : 1_000_000;
   const params = count * scale;
   // GGUF repos are quantized (~4-bit); everything else assumes fp16 (~2 bytes/parameter).
-  return Math.round(params * (ggufs.length > 0 ? GGUF_BYTES_PER_PARAM : 2));
+  return Math.round(params * (gguf ? GGUF_BYTES_PER_PARAM : 2));
 }
 function getSiblingFilenames(model: HFModel): string[] {
   return (model.siblings ?? []).map((item) => item.rfilename.toLowerCase());
@@ -360,6 +402,7 @@ export function getModelCategory(pipeline_tag: string | null | undefined): Model
   if (
     tag.includes('visual') ||
     tag.includes('image-to-text') ||
+    tag.includes('image-text-to-text') ||
     tag.includes('document')
   ) return 'multimodal';
   return 'other';
@@ -413,11 +456,11 @@ const SIZE_RANGES: Record<string, [number, number]> = {
   xlarge: [20 * 1024 ** 3, Infinity],
 };
 
-export function modelMatchesSizeFilter(model: HFModel, sizeFilter: string): boolean {
+export function modelMatchesSizeFilter(model: HFModel, sizeFilter: string, selectedGguf?: string | null): boolean {
   if (!sizeFilter) return true;
   const range = SIZE_RANGES[sizeFilter];
   if (!range) return true;
-  const size = estimateModelSize(model);
-  if (size === 0) return true; // unknown size — show it
+  const size = estimateModelSize(model, selectedGguf);
+  if (size === 0) return false;
   return size >= range[0] && size < range[1];
 }

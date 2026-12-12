@@ -1,0 +1,98 @@
+.portable {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(18px, 3vw, 40px);
+}
+.portable-inner {
+  max-width: 1100px;
+  margin: auto;
+}
+.portable-kicker,
+.portable-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.portable-kicker {
+  font:
+    12px 'JetBrains Mono',
+    monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-primary);
+}
+.portable h1 {
+  margin: 8px 0;
+  font-size: 30px;
+  letter-spacing: -0.04em;
+}
+.portable h2 {
+  font-size: 18px;
+  margin: 20px 0 10px;
+}
+.portable h2:first-child {
+  margin-top: 0;
+}
+.portable p,
+.portable label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.portable [role='alert'] {
+  color: var(--error);
+}
+.portable-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  margin: 24px 0;
+}
+.portable-grid section,
+.portable article,
+.portable-empty {
+  padding: 22px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-width: 0;
+  margin-bottom: 10px;
+}
+.portable select,
+.portable code {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  padding: 12px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.portable .portable-confirm {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--text-primary);
+  margin: 20px 0;
+}
+.portable-confirm input {
+  margin-top: 4px;
+  accent-color: var(--accent-primary);
+}
+.portable-score {
+  font:
+    24px 'JetBrains Mono',
+    monospace;
+  margin-top: 12px;
+}
+.portable summary {
+  font-size: 13px;
+  cursor: pointer;
+}

@@ -10,7 +10,18 @@ interface DownloadedModelPayload {
   storage_path: string;
 }
 
-export async function listDownloadedModels(storagePath: string): Promise<DownloadedModel[]> {
+// Multiple panels may mount together. Share only an in-flight scan, never stale results.
+const scans = new Map<string, Promise<DownloadedModel[]>>();
+export function listDownloadedModels(storagePath: string): Promise<DownloadedModel[]> {
+  const pending = scans.get(storagePath);
+  if (pending) return pending;
+  const scan = scanModels(storagePath).finally(() => {
+    if (scans.get(storagePath) === scan) scans.delete(storagePath);
+  });
+  scans.set(storagePath, scan);
+  return scan;
+}
+async function scanModels(storagePath: string): Promise<DownloadedModel[]> {
   const rows = await invoke<DownloadedModelPayload[]>('list_downloaded_models', {
     storagePath,
   });
@@ -26,6 +37,7 @@ export async function listDownloadedModels(storagePath: string): Promise<Downloa
 }
 
 export async function deleteDownloadedModel(modelId: string, storagePath: string): Promise<void> {
+  scans.delete(storagePath);
   await invoke('unload_model');
   await invoke('delete_downloaded_model', {
     modelId,

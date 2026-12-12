@@ -1,7 +1,12 @@
+import { useEffect, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import { selectProject } from '../../stores/projects';
+import { usePlaygrounds } from '../playground/jobs';
+import { useArena } from '../arena/session';
 import { useAppStore } from '../../stores/appStore';
 
 function formatRam(bytes: number): string {
-  return (bytes / (1024 ** 3)).toFixed(1);
+  return (bytes / 1024 ** 3).toFixed(1);
 }
 
 function formatElapsed(ms: number): string {
@@ -12,7 +17,7 @@ function formatElapsed(ms: number): string {
 
 export default function StatusBar() {
   const systemInfo = useAppStore((s) => s.systemInfo);
-  const labJobLabel = useAppStore(s => s.labJobLabel);
+  const labJobLabel = useAppStore((s) => s.labJobLabel);
   const executionState = useAppStore((s) => s.executionState);
   const executionElapsed = useAppStore((s) => s.executionElapsed);
   const executionStats = useAppStore((s) => s.executionStats);
@@ -30,7 +35,41 @@ export default function StatusBar() {
   }
 
   const pythonStatus = getPythonStatus();
-  const usedRam = systemInfo.totalRam - systemInfo.availableRam;
+  const usedRam = systemInfo.usedRam ?? systemInfo.totalRam - systemInfo.availableRam;
+  const [deploy, setDeploy] = useState(false);
+  const pg = usePlaygrounds((s) => Object.keys(s).find((id) => s[id]?.job));
+  const arena = useArena((s) => Object.keys(s).find((id) => s[id]?.active));
+  const activeProject = useAppStore((s) => s.labProject) || pg || arena;
+  const sweep = useAppStore((s) => s.labSweep);
+  const destination = deploy
+    ? 'deploy'
+    : pg
+      ? 'playground'
+      : arena
+        ? 'arena'
+        : labJobLabel
+          ? sweep
+            ? 'experiments'
+            : labJobLabel.includes('explore')
+              ? 'explore'
+              : labJobLabel.includes('preferences')
+                ? 'preferences'
+                : 'lab'
+          : null;
+  const label = deploy
+    ? 'Deploy active'
+    : pg
+      ? 'Playground running…'
+      : arena
+        ? 'Comparing models…'
+        : labJobLabel;
+  useEffect(() => {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    const off = listen<boolean>('deployment-active', (e) => setDeploy(e.payload));
+    return () => {
+      void off.then((stop) => stop()).catch(() => {});
+    };
+  }, []);
   const processRam = executionStats.processRssBytes;
   const isExecutionClickable = Boolean(activeExecutionModelId);
   const isActiveExecution =
@@ -78,10 +117,15 @@ export default function StatusBar() {
     color: 'var(--text-secondary)',
   };
 
-  const divider = (
-    <span style={{ color: 'var(--border)', margin: '0 var(--space-sm)' }}>|</span>
-  );
+  const divider = <span style={{ color: 'var(--border)', margin: '0 var(--space-sm)' }}>|</span>;
 
+  if (!('__TAURI_INTERNALS__' in window)) {
+    return (
+      <footer className="studio-preview">
+        Browser preview · Open the desktop app for local models and hardware readings
+      </footer>
+    );
+  }
   return (
     <footer
       style={{
@@ -99,9 +143,7 @@ export default function StatusBar() {
       aria-label="Status bar"
     >
       <span style={mono}>
-        {isActiveExecution && processRam
-          ? `Proc RAM: ${formatRam(processRam)} GB`
-          : 'RAM: '}
+        {isActiveExecution && processRam ? `Proc RAM: ${formatRam(processRam)} GB` : 'RAM: '}
         {!isActiveExecution && systemInfo.totalRam > 0 ? (
           <>
             {formatRam(usedRam)}/{formatRam(systemInfo.totalRam)} GB
@@ -137,15 +179,21 @@ export default function StatusBar() {
 
       <button
         onClick={() => {
-          if (labJobLabel) { useAppStore.getState().setCurrentView('lab'); return; }
+          if (destination) {
+            if (activeProject) selectProject(activeProject);
+            useAppStore.getState().setCurrentView(destination);
+            return;
+          }
           if (!activeExecutionModelId) return;
           navigateToModel(activeExecutionModelId, { preserveWorkspace: true });
         }}
-        disabled={!isExecutionClickable && !labJobLabel}
+        disabled={!isExecutionClickable && !destination}
         title={
-          labJobLabel ? 'Open Model Lab' : isExecutionClickable
-            ? `Open execution workspace for ${activeExecutionModelId}`
-            : 'No active execution workspace'
+          destination
+            ? 'Open ' + destination
+            : isExecutionClickable
+              ? `Open execution workspace for ${activeExecutionModelId}`
+              : 'No active execution workspace'
         }
         style={{
           ...mono,
@@ -154,17 +202,15 @@ export default function StatusBar() {
           color: getExecutionColor(),
           background: 'none',
           border: 'none',
-          cursor: isExecutionClickable ? 'pointer' : 'default',
+          cursor: isExecutionClickable || destination ? 'pointer' : 'default',
           opacity: isExecutionClickable ? 1 : 0.85,
           padding: 0,
         }}
       >
-        {labJobLabel || getExecutionLabel()}
+        {label || getExecutionLabel()}
       </button>
 
-      <span style={{ ...mono, color: pythonStatus.color }}>
-        {pythonStatus.label}
-      </span>
+      <span style={{ ...mono, color: pythonStatus.color }}>{pythonStatus.label}</span>
     </footer>
   );
 }

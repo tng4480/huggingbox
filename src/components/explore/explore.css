@@ -1,0 +1,387 @@
+.explore-view {
+  --ex-secondary: color-mix(
+    in srgb,
+    var(--text-primary) 28%,
+    var(--text-secondary)
+  );
+  --ex-surface: color-mix(in srgb, var(--bg-secondary) 60%, var(--bg-primary));
+  --ex-highlight: color-mix(
+    in srgb,
+    var(--accent-primary) 10%,
+    var(--bg-primary)
+  );
+  --ex-mono: "JetBrains Mono", monospace;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  padding: 24px 32px 36px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.explore-view > * {
+  max-width: 1440px;
+  margin-inline: auto;
+}
+.explore-view :is(h1, h2, h3) {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+}
+.explore-view h1 {
+  font-size: 26px;
+  margin-bottom: 4px;
+}
+.explore-view h2 {
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.explore-view h3 {
+  font-size: 15px;
+}
+.explore-view p {
+  color: var(--ex-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.explore-view p[role="alert"] {
+  color: var(--text-primary);
+  border-left: 3px solid var(--error);
+  padding: 8px 12px;
+  background: var(--bg-primary);
+}
+.explore-view svg.lucide {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.5;
+}
+.explore-view h2 svg {
+  color: var(--accent-primary);
+}
+.explore-view :is(input, select, textarea, button) {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  padding: 0 12px;
+  min-height: 36px;
+  border-radius: 6px;
+  max-width: 100%;
+  min-width: 0;
+  font: 500 13px var(--ex-mono);
+}
+.explore-view :is(input, select, textarea):focus {
+  border-color: var(--accent-primary);
+}
+.explore-view textarea {
+  resize: vertical;
+  min-height: 80px;
+  padding: 12px;
+  font:
+    13px/1.6 Inter,
+    sans-serif;
+}
+.explore-view input[type="range"] {
+  accent-color: var(--accent-primary);
+  padding: 0;
+}
+.explore-view select {
+  text-overflow: ellipsis;
+}
+.explore-view label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  min-width: 0;
+}
+.explore-view label.ex-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.explore-view label.ex-inline select {
+  min-height: 30px;
+}
+.explore-view button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    border-color 150ms;
+}
+.explore-view button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.explore-view button:enabled:hover {
+  background: var(--bg-tertiary);
+  border-color: var(--text-muted);
+}
+.explore-view button[aria-pressed="true"] {
+  background: var(--ex-highlight);
+  border-color: var(--accent-primary);
+}
+.explore-view .ex-primary,
+.explore-view .ex-primary:enabled:hover {
+  background: var(--accent-primary);
+  color: var(--bg-primary);
+  font-weight: 600;
+  border-color: var(--accent-primary);
+}
+.explore-view .ex-primary:enabled:hover {
+  filter: brightness(1.08);
+}
+.explore-view .ex-meta {
+  font: 12px/1.6 var(--ex-mono);
+  color: var(--ex-secondary);
+  overflow-wrap: anywhere;
+}
+.explore-view :is(.ex-row, .ex-actions, .ex-tabs) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.explore-view .ex-row {
+  justify-content: space-between;
+}
+.explore-view .ex-modes {
+  margin-block: 20px;
+}
+.explore-view .ex-modes button {
+  min-height: 40px;
+  padding: 0 16px;
+}
+.explore-view .ex-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.8fr) minmax(390px, 1.4fr);
+  align-items: start;
+  gap: 20px;
+}
+.explore-view :is(.explore-panel, fieldset, .ex-results) {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.explore-view fieldset {
+  border: 0;
+  gap: 16px;
+}
+.explore-view .explore-panel {
+  background: var(--ex-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+}
+.explore-view .ex-guide {
+  padding: 24px;
+}
+.explore-view .ex-guide h3 {
+  margin-top: 12px;
+}
+.explore-view .ex-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.explore-view .ex-map {
+  background-color: var(--bg-primary);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 20px 20px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.explore-view .ex-map svg {
+  width: 100%;
+  max-height: 320px;
+  display: block;
+}
+.explore-view .ex-axis {
+  stroke: var(--border);
+  stroke-width: 1;
+  fill: none;
+}
+.explore-view .ex-ring {
+  stroke: var(--text-primary);
+  fill: none;
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+.explore-view .ex-g0 {
+  --group: var(--accent-primary);
+}
+.explore-view .ex-g1 {
+  --group: var(--success);
+}
+.explore-view .ex-g2 {
+  --group: var(--accent-secondary);
+}
+.explore-view .ex-g3 {
+  --group: var(--warning);
+}
+.explore-view .ex-g4 {
+  --group: var(--error);
+}
+.explore-view .ex-g5 {
+  --group: var(--text-secondary);
+}
+.explore-view .ex-point {
+  cursor: pointer;
+}
+.explore-view .ex-point circle {
+  fill: var(--group);
+  stroke: var(--bg-primary);
+  stroke-width: 1;
+}
+.explore-view .ex-point text {
+  fill: var(--bg-primary);
+  font: 600 10px var(--ex-mono);
+}
+.explore-view .ex-point:is(:hover, :focus-visible) circle {
+  stroke: var(--text-primary);
+  stroke-width: 2;
+}
+.explore-view i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--group);
+}
+.explore-view .ex-picked {
+  display: grid;
+  gap: 8px;
+  border-radius: 6px;
+  padding: 12px;
+  background: var(--bg-primary);
+}
+.explore-view .ex-picked p {
+  color: var(--text-primary);
+  font-size: 14px;
+}
+.explore-view .ex-picked strong {
+  margin-right: 8px;
+  font: 500 12px var(--ex-mono);
+  color: var(--ex-secondary);
+}
+.explore-view .ex-picked button,
+.explore-view .ex-tabs:not(.ex-modes) button {
+  font-size: 12px;
+  min-height: 30px;
+  padding-inline: 8px;
+}
+.explore-view .ex-list {
+  display: grid;
+  gap: 4px;
+  max-height: 304px;
+  overflow: auto;
+  padding: 4px;
+}
+.explore-view .ex-list button {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  text-align: left;
+  min-height: 44px;
+  font-size: 12px;
+  padding: 8px;
+}
+.explore-view .ex-list span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ex-secondary);
+}
+.explore-view .ex-list span:nth-child(2) {
+  font:
+    13px/1.5 Inter,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.explore-view .ex-list b {
+  font-weight: 500;
+}
+.explore-view details {
+  font-size: 13px;
+  color: var(--ex-secondary);
+}
+.explore-view summary {
+  cursor: pointer;
+}
+.explore-view details p {
+  margin-top: 8px;
+}
+.explore-view .ex-tokens {
+  max-height: 260px;
+  overflow: auto;
+  padding: 4px;
+}
+.explore-view .ex-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.explore-view .ex-facts div {
+  background: var(--bg-primary);
+  padding: 12px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.explore-view .ex-facts span {
+  font-size: 12px;
+  color: var(--ex-secondary);
+}
+.explore-view .ex-facts strong {
+  display: block;
+  font: 500 16px/1.5 var(--ex-mono);
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+.explore-view table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+  font: 12px var(--ex-mono);
+}
+.explore-view :is(td, th) {
+  text-align: right;
+  overflow-wrap: anywhere;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.explore-view :is(td, th):first-child {
+  text-align: left;
+  white-space: pre-wrap;
+}
+.explore-view th {
+  color: var(--ex-secondary);
+  font-weight: 500;
+}
+@media (max-width: 1030px) {
+  .explore-view {
+    padding: 20px;
+  }
+  .explore-view .ex-layout {
+    grid-template-columns: minmax(290px, 0.8fr) minmax(0, 1.2fr);
+    gap: 12px;
+  }
+  .explore-view .explore-panel {
+    padding: 16px;
+  }
+}
+@media (max-width: 900px) {
+  .explore-view .ex-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.explore-view .ex-leader {
+  stroke: var(--text-secondary);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  opacity: 0.65;
+}

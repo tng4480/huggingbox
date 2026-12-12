@@ -376,6 +376,7 @@ export function useExecution() {
       ggufFile?: string;
       environmentId?: string;
       repair?: boolean;
+      prepareOnly?: boolean;
       storagePath?: string;
       hfToken?: string;
       pipelineTag?: string | null;
@@ -434,7 +435,7 @@ export function useExecution() {
         const downloaded = await call<boolean>('is_model_downloaded', {modelId, storagePath: options.storagePath, runtime, ggufFile: options.ggufFile ?? null});
         if (!downloaded) prepared.delete(key);
         if (options.runMode !== 'direct' && !prepared.has(key)) {
-          const approve = await confirmDialog('Prepare this model? HuggingBox will install its required packages in the selected environment, download only the selected model files, and verify readiness. Your scripts and results are kept separately from disposable weights.', {okLabel: 'Prepare and run', cancelLabel: 'Cancel'});
+          const approve = await confirmDialog('Prepare this model? HuggingBox will install its required packages in the selected environment, download only the selected model files, and verify readiness. Your scripts and results are kept separately from disposable weights.', {okLabel: options.prepareOnly ? 'Prepare only' : 'Prepare and run', cancelLabel: 'Cancel'});
           check();
           if (!approve) { job.cancelled = true; throw new Error('Preparation cancelled.'); }
           const dependencies = uniqueDependencies(['huggingface_hub', ...runtimeDependenciesForType(runtime)]);
@@ -467,7 +468,15 @@ export function useExecution() {
         } else if (options.runMode === 'direct' && !downloaded) {
           throw new Error('Prepare this model before using direct execution.');
         }
-        check(); store.setDownloadStats(null); store.setExecutionState('running');
+        check(); store.setDownloadStats(null);
+        if (options.prepareOnly) {
+          stopTimer();
+          appendLog('Ready in Library. No inference was run.');
+          useAppStore.setState({activeJobId:null, executionState:'completed', activeRunInput:''});
+          activePreparationKey = null;
+          return;
+        }
+        store.setExecutionState('running');
         await call('run_python_code', {
           jobId: job.id, modelId, venvModelId: environment, storagePath: options.storagePath,
           preferredDevice: options.preferredDevice ?? 'auto', selectedGpuId: options.selectedGpuId ?? null,

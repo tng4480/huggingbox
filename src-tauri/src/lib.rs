@@ -1,3 +1,7 @@
+mod arena;
+mod deploy;
+mod portable;
+mod storage_audit;
 mod lab;
 mod assistant_cli;
 use std::sync::{Arc, Mutex};
@@ -111,6 +115,7 @@ fn classify_vendor(name: &str) -> String {
 pub struct SystemInfoPayload {
     total_ram: u64,
     available_ram: u64,
+    used_ram: u64,
     gpu_name: Option<String>,
     gpu_vram: Option<u64>,
     /// One of: "cuda" (NVIDIA), "amd", "intel", "cpu" (unknown/no GPU).
@@ -595,11 +600,13 @@ fn cache_ready(path: &std::path::Path, runtime: Option<&str>, gguf: Option<&str>
     let Ok(record) = serde_json::from_str::<serde_json::Value>(&raw) else { return false; };
     if record["schema"].as_u64() != Some(1) || runtime.is_some_and(|r| record["runtime"].as_str() != Some(r)) || gguf.is_some_and(|g| record["gguf"].as_str() != Some(g)) { return false; }
     let Some(files) = record["files"].as_array().filter(|f| !f.is_empty()) else { return false; };
+    if path.is_symlink() { return false; }
+    let Ok(root) = path.canonicalize() else { return false; };
     files.iter().all(|file| {
         let Some(name) = file["path"].as_str() else { return false; };
         let Ok(relative) = normalize_relative_workspace_path(name) else { return false; };
         let candidate = path.join(relative);
-        let inside = candidate.canonicalize().ok().zip(path.canonicalize().ok()).is_some_and(|(f, root)| f.starts_with(root));
+        let inside = candidate.canonicalize().is_ok_and(|f| f.starts_with(&root));
         inside && candidate.metadata().ok().is_some_and(|m| m.is_file() && Some(m.len()) == file["size"].as_u64())
     })
 }
@@ -622,8 +629,9 @@ fn environment_fingerprint(app: AppHandle, model_id: String, env_storage_path: O
 }
 
 #[tauri::command]
-fn begin_preparation(handle: State<'_, ExecutionHandle>) -> Result<(), String> {
+fn begin_preparation(app: AppHandle, handle: State<'_, ExecutionHandle>) -> Result<(), String> {
     if handle.lab_busy.load(Ordering::SeqCst) { return Err("Finish or stop the Lab job before preparing inference.".into()); }
+    app.state::<arena::ArenaState>().release_idle();
     handle.preparation_cancelled.store(false, Ordering::SeqCst);
     Ok(())
 }
@@ -678,7 +686,7 @@ fn compute_dir_size(path: &PathBuf) -> u64 {
     if let Ok(entries) = std::fs::read_dir(path) {
         for entry in entries.flatten() {
             let p = entry.path();
-            if let Ok(meta) = std::fs::metadata(&p) {
+            if let Ok(meta) = entry.metadata() {
                 if meta.is_file() {
                     total = total.saturating_add(meta.len());
                 } else if meta.is_dir() {
@@ -721,7 +729,7 @@ fn discover_model_envs(
     if let Ok(entries) = std::fs::read_dir(current) {
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.is_dir() {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                 discover_model_envs(root, &p, acc, include_sizes);
             }
         }
@@ -760,7 +768,7 @@ fn discover_models(root: &PathBuf, current: &PathBuf, acc: &mut Vec<DownloadedMo
     if let Ok(entries) = std::fs::read_dir(current) {
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.is_dir() && !entry.file_name().to_string_lossy().starts_with('.') {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) && !entry.file_name().to_string_lossy().starts_with('.') {
                 discover_models(root, &p, acc);
             }
         }
@@ -1024,16 +1032,20 @@ fn init_db(conn: &Connection) -> Result<(), String> {
 // ─── Commands ─────────────────────────────────────────────────────────────────
 
 #[tauri::command]
-fn get_system_info() -> SystemInfoPayload {
-    let mut sys = System::new_all();
+async fn get_system_info() -> SystemInfoPayload {
+    let mut sys = System::new();
     sys.refresh_memory();
 
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let gpu = Some(("Apple Silicon · shared memory".to_string(), 0_u64));
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
     let gpu = detect_gpu_windows();
     let gpu_vendor = gpu.as_ref().map(|g| classify_vendor(&g.0));
 
     SystemInfoPayload {
         total_ram: sys.total_memory(),
         available_ram: sys.available_memory(),
+        used_ram: sys.used_memory().min(sys.total_memory()),
         gpu_name: gpu.as_ref().map(|g| g.0.clone()),
         gpu_vram: gpu.as_ref().map(|g| g.1),
         gpu_vendor,
@@ -1432,6 +1444,7 @@ async fn run_python_code(
     document_path: Option<String>,
 ) -> Result<(), String> {
     if job_id.is_empty() || job_id.len() > 80 || !job_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { return Err("Invalid job id.".into()); }
+    app.state::<arena::ArenaState>().release_idle();
     if handle.preparation_cancelled.load(Ordering::SeqCst) { return Err("Run cancelled.".into()); }
     {
         let lock = handle.execution_pid.lock().unwrap();
@@ -1763,8 +1776,9 @@ async fn run_python_code(
 }
 
 #[tauri::command]
-async fn unload_model(handle: State<'_, ExecutionHandle>) -> Result<(), String> {
+async fn unload_model(app: AppHandle, handle: State<'_, ExecutionHandle>) -> Result<(), String> {
     if handle.execution_pid.lock().unwrap().is_some() { return Err("Stop the active run before unloading.".into()); }
+    app.state::<arena::ArenaState>().release_idle();
     if let Some(worker) = handle.worker.lock().await.take() { kill_pid(worker.pid, true); }
     Ok(())
 }
@@ -1979,14 +1993,16 @@ fn cancel_download(handle: State<'_, ExecutionHandle>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn list_downloaded_models(storage_path: String) -> Result<Vec<DownloadedModelPayload>, String> {
+async fn list_downloaded_models(storage_path: String) -> Result<Vec<DownloadedModelPayload>, String> {
     let root = PathBuf::from(expand_home_dir(&storage_path));
     if !root.exists() {
         return Ok(vec![]);
     }
-    let mut models = Vec::new();
-    discover_models(&root, &root, &mut models);
-    Ok(models)
+    tokio::task::spawn_blocking(move || {
+        let mut models = Vec::new();
+        discover_models(&root, &root, &mut models);
+        models
+    }).await.map_err(|err| err.to_string())
 }
 
 fn remove_model_cache(storage: &str, model: &str) -> Result<(), String> {
@@ -1996,10 +2012,12 @@ fn remove_model_cache(storage: &str, model: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn delete_downloaded_model(model_id: String, storage_path: String, handle: State<'_, ExecutionHandle>) -> Result<(), String> {
+fn delete_downloaded_model(app: AppHandle, model_id: String, storage_path: String, handle: State<'_, ExecutionHandle>) -> Result<(), String> {
     if handle.lab_busy.load(Ordering::SeqCst) || handle.execution_pid.lock().unwrap().is_some() || handle.download_pid.lock().unwrap().is_some() || handle.preparation_pid.lock().unwrap().is_some() {
         return Err("Stop the active job before removing model files.".into());
     }
+    app.state::<arena::ArenaState>().release_idle();
+    storage_audit::check_removal(&app, &storage_path, &model_id)?;
     remove_model_cache(&storage_path, &model_id)
 }
 
@@ -2172,6 +2190,7 @@ fn delete_model_environment(
     env_storage_path: Option<String>,
 ) -> Result<(), String> {
     if handle.lab_busy.load(Ordering::SeqCst) || handle.execution_pid.lock().unwrap().is_some() || handle.download_pid.lock().unwrap().is_some() || handle.preparation_pid.lock().unwrap().is_some() || handle.worker.try_lock().map(|w| w.is_some()).unwrap_or(true) { return Err("Stop and unload the model before deleting an environment.".into()); }
+    app.state::<arena::ArenaState>().release_idle();
     let root = effective_venv_root(&app, env_storage_path.as_deref())?;
     let dir = model_venv_dir_from_root(&root, &model_id)?;
     if !dir.exists() {
@@ -2937,6 +2956,19 @@ fn upsert_cached_code(
 
 // ─── Entry point ─────────────────────────────────────────────────────────────
 
+#[tauri::command]
+async fn export_text(app: AppHandle, filename: String, content: String) -> Result<(), String> {
+    use tauri_plugin_dialog::DialogExt;
+    let suggested = std::path::Path::new(&filename).file_name()
+        .and_then(|s| s.to_str()).unwrap_or("export.txt").to_string();
+    let selected = tokio::task::spawn_blocking(move ||
+        app.dialog().file().set_file_name(suggested).blocking_save_file()
+    ).await.map_err(|err| err.to_string())?;
+    let Some(file) = selected else { return Err("Export cancelled".into()); };
+    let path = file.into_path().map_err(|err| err.to_string())?;
+    tokio::fs::write(path, content).await.map_err(|err| err.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Best-effort startup cleanup for stale temp scripts.
@@ -2948,6 +2980,8 @@ pub fn run() {
     tauri::Builder::default()
         .manage(ExecutionHandle::new())
         .manage(lab::LabState::default())
+        .manage(arena::ArenaState::default())
+        .manage(deploy::DeployState::default())
         .setup(|app| {
             cleanup_old_temp_scripts(app.handle());
             Ok(())
@@ -2955,6 +2989,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            storage_audit::storage_report,
+            arena::arena_run, arena::arena_cancel, arena::arena_release,
+            deploy::deploy_start, deploy::deploy_stop, deploy::deploy_status,
+            portable::portable_export, portable::portable_import,
+            lab::lab_active, lab::lab_training_config,
+            export_text,
             load_app_settings,
             save_app_settings,
             get_system_info,
@@ -2998,6 +3038,8 @@ pub fn run() {
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
                 app.state::<lab::LabState>().shutdown();
+                app.state::<arena::ArenaState>().shutdown();
+                app.state::<deploy::DeployState>().shutdown();
             }
         });
 }

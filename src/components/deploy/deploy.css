@@ -1,0 +1,140 @@
+.hb-deploy {
+  height: 100%;
+  overflow: auto;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 1360px;
+  margin-inline: auto;
+}
+.hb-deploy header,
+.hb-deploy h2,
+.hb-deploy .deploy-buttons,
+.hb-deploy .deploy-controls,
+.hb-deploy .deploy-source {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hb-deploy header {
+  justify-content: space-between;
+}
+.hb-deploy h1 {
+  font-size: 26px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.hb-deploy h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.hb-deploy h2 svg {
+  color: var(--accent-primary);
+}
+.hb-deploy p,
+.hb-deploy label {
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hb-deploy .deploy-state {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  font:
+    12px "JetBrains Mono",
+    monospace;
+  border-radius: 16px;
+  padding: 6px 12px;
+}
+.hb-deploy .deploy-state[data-live="true"] {
+  border-color: var(--success);
+}
+.hb-deploy .deploy-state::before {
+  display: inline-block;
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  margin-right: 8px;
+}
+.hb-deploy .deploy-state[data-live="true"]::before {
+  background: var(--success);
+}
+.hb-deploy .deploy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px;
+}
+.hb-deploy section,
+.hb-deploy .deploy-message {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  min-width: 0;
+}
+.hb-deploy section:not(.deploy-source) {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: flex-start;
+}
+.hb-deploy .deploy-message {
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.hb-deploy [role="alert"] {
+  border-color: var(--error);
+  color: var(--text-primary);
+}
+.hb-deploy .deploy-export {
+  grid-column: 1/-1;
+}
+.hb-deploy .deploy-controls,
+.hb-deploy .deploy-source {
+  width: 100%;
+  align-items: end;
+}
+.hb-deploy label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.hb-deploy .deploy-controls label,
+.hb-deploy .deploy-source label {
+  flex: 1 1 148px;
+}
+.hb-deploy input,
+.hb-deploy select,
+.hb-deploy pre,
+.hb-deploy code {
+  width: 100%;
+  min-width: 0;
+  font:
+    13px/1.6 "JetBrains Mono",
+    monospace;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 8px 12px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+.hb-deploy pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 16px;
+  font-size: 12px;
+}
+.hb-deploy :focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+.hb-deploy .deploy-current {
+  color: var(--text-primary);
+  font-weight: 600;
+}

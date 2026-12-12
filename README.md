@@ -10,13 +10,17 @@ It combines:
 - local execution with live logs
 - runtime routing across `transformers`, `llama.cpp`, `diffusers`, multimodal, audio, and ONNX paths
 
+## Experiment workspaces in this checkout
+
+Start in **Projects** for guided samples. Pick **Map text clusters** to try the app without downloading a model. Press ⌘K or Ctrl+K to switch workspaces. See [the experiment guide](docs/experiments.md) for training, comparison, reuse and storage.
+
 ## Download
 
-Prebuilt releases are available here:
+The latest published build may predate these workspaces.
 
 - [Download HuggingBox (latest release)](https://github.com/tng4480/huggingbox/releases/latest)
 
-Release assets include with a Windows installer (`.exe`) and an `.msi` package.
+Release assets include a Windows installer (`.exe`) and an `.msi` package.
 
 If there is no release yet for your platform, build it locally using the instructions below.
 

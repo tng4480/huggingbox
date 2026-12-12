@@ -37,7 +37,7 @@ const BASE: CSSProperties = {
 const VARIANTS: Record<ButtonVariant, CSSProperties> = {
   primary: {
     backgroundColor: 'var(--accent-primary)',
-    color: '#FFFFFF',
+    color: 'var(--bg-primary)',
     border: '1px solid var(--accent-primary)',
   },
   secondary: {
@@ -52,16 +52,16 @@ const VARIANTS: Record<ButtonVariant, CSSProperties> = {
   },
   danger: {
     backgroundColor: 'var(--error)',
-    color: '#FFFFFF',
+    color: 'var(--bg-primary)',
     border: '1px solid var(--error)',
   },
 };
 
 const HOVER_STYLES: Record<ButtonVariant, CSSProperties> = {
-  primary: { backgroundColor: '#e85d28', borderColor: '#e85d28' },
+  primary: { backgroundColor: 'color-mix(in srgb, var(--accent-primary) 90%, var(--text-primary))' },
   secondary: { backgroundColor: 'rgba(255, 107, 53, 0.08)' },
   ghost: { backgroundColor: 'var(--bg-tertiary)', color: 'var(--text-primary)' },
-  danger: { backgroundColor: '#d43b3b' },
+  danger: { backgroundColor: 'color-mix(in srgb, var(--error) 90%, var(--text-primary))' },
 };
 
 export default function Button({

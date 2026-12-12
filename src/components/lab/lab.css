@@ -1,0 +1,313 @@
+.hb-lab {
+  --ink: color-mix(in srgb, var(--text-primary) 30%, var(--text-secondary));
+  --rule: color-mix(in srgb, var(--border) 82%, var(--text-secondary));
+  --code: "JetBrains Mono", monospace;
+  width: 100%;
+  height: 100%;
+  padding: 16px clamp(16px, 2vw, 32px);
+  overflow: auto;
+  scroll-padding-top: 12px;
+}
+.hb-lab > * {
+  max-width: 1540px;
+  margin-inline: auto;
+}
+.hb-lab .lab-title {
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.hb-lab .lab-tabs {
+  gap: 4px;
+  margin: 0;
+}
+.hb-lab .lab-tabs button,
+.hb-lab .lab-toggle button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 8px 12px;
+  cursor: pointer;
+  color: var(--ink);
+  font: 500 13px var(--code);
+}
+.hb-lab .lab-tabs button[aria-current="page"],
+.hb-lab .lab-toggle button[aria-pressed="true"] {
+  color: var(--text-primary);
+  background: color-mix(
+    in srgb,
+    var(--accent-primary) 10%,
+    var(--bg-secondary)
+  );
+  border-color: var(--accent-primary);
+}
+.hb-lab .lab-tabs button:not(:disabled):hover,
+.hb-lab .lab-toggle button:hover,
+.hb-lab button.lab-link:hover {
+  background: var(--bg-tertiary);
+}
+.hb-lab .lab-toggle button {
+  font-size: 12px;
+  padding: 6px 8px;
+}
+.hb-lab h1,
+.hb-lab h2,
+.hb-lab .lab-tabs button,
+.hb-lab .lab-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.hb-lab .lab-card svg.lucide,
+.hb-lab svg.lucide {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.hb-lab h1 svg,
+.hb-lab h2 svg {
+  color: var(--accent-primary);
+}
+.hb-lab .lab-title h1 {
+  font:
+    600 20px Inter,
+    sans-serif;
+  margin: 0;
+}
+.hb-lab .lab-layout {
+  gap: 16px;
+  grid-template-columns: minmax(392px, 0.9fr) minmax(0, 1.35fr);
+}
+.hb-lab .lab-results {
+  min-width: 0;
+  max-height: calc(100dvh - 116px);
+  scrollbar-gutter: stable;
+}
+.hb-lab .lab-card {
+  border-radius: 6px;
+  padding: 16px 20px;
+  border-color: var(--rule);
+  overflow-wrap: anywhere;
+}
+.hb-lab fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+}
+.hb-lab button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.hb-lab .lab-card h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.hb-lab .lab-section-title {
+  gap: 8px;
+  margin: 16px 0 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+.hb-lab .lab-section-title:first-child {
+  margin-top: 0;
+  border: 0;
+  padding-top: 0;
+}
+.hb-lab .lab-link,
+.hb-lab .lab-notice button,
+.hb-lab .lab-error button {
+  font: 500 12px var(--code);
+  cursor: pointer;
+  color: var(--ink);
+  padding: 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+}
+.hb-lab .lab-link:hover,
+.hb-lab .lab-notice button,
+.hb-lab .lab-error button {
+  text-decoration: underline;
+  color: var(--text-primary);
+}
+.hb-lab .lab-card label {
+  font:
+    500 13px/1.4 Inter,
+    sans-serif;
+  margin: 10px 0;
+  gap: 4px;
+  color: var(--ink);
+}
+.hb-lab .lab-card label:first-child {
+  margin-top: 0;
+}
+.hb-lab .lab-card input,
+.hb-lab .lab-card select,
+.hb-lab .lab-card textarea {
+  border-radius: 4px;
+  border-color: var(--rule);
+  padding: 8px 10px;
+  min-height: 36px;
+}
+.hb-lab .lab-card textarea.lab-dataset {
+  min-height: 96px;
+  margin-top: 8px;
+  font: 12px/1.5 var(--code);
+}
+.hb-lab .lab-input-row {
+  margin: 8px 0;
+  align-items: center;
+}
+.hb-lab .lab-fields {
+  align-items: end;
+  gap: 8px 12px;
+  margin: 12px 0;
+}
+.hb-lab .lab-fields label {
+  margin: 0;
+}
+.hb-lab .lab-fields > div {
+  min-width: 0;
+}
+.hb-lab .lab-fields b {
+  font-size: 13px;
+}
+.hb-lab .lab-card select {
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.hb-lab .lab-actions {
+  margin: 8px 0;
+  gap: 4px;
+  align-items: center;
+}
+.hb-lab .lab-card p {
+  margin: 8px 0;
+}
+.hb-lab .lab-card details {
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+  margin: 16px 0 4px;
+}
+.hb-lab .lab-muted,
+.hb-lab .lab-empty,
+.hb-lab .lab-card summary,
+.hb-lab .lab-score-grid span,
+.hb-lab .lab-badge {
+  color: var(--ink);
+  font-size: 13px;
+}
+.hb-lab .lab-badge {
+  font-family: var(--code);
+  border-radius: 4px;
+  border-color: var(--rule);
+}
+.hb-lab .lab-score-grid {
+  margin: 12px 0;
+  gap: 8px;
+}
+.hb-lab .lab-score-grid > div {
+  padding: 12px;
+  border-radius: 4px;
+}
+.hb-lab .lab-score-grid strong {
+  font: 500 22px var(--code);
+  color: var(--text-primary);
+}
+.hb-lab .lab-empty {
+  padding: 16px 0;
+}
+.hb-lab h3,
+.hb-lab strong {
+  color: var(--text-primary);
+}
+.hb-lab .lab-plan {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0;
+  list-style: none;
+  counter-reset: lab;
+}
+.hb-lab .lab-plan li {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 2px 12px;
+  counter-increment: lab;
+}
+.hb-lab .lab-plan li::before {
+  content: counter(lab, decimal-leading-zero);
+  grid-row: 1 / 3;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  display: grid;
+  place-content: center;
+  height: 32px;
+  background: var(--bg-primary);
+  font: 500 13px var(--code);
+}
+.hb-lab .lab-notice,
+.hb-lab .lab-error {
+  border: 0;
+  border-left: 3px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 8%, var(--bg-secondary));
+  border-radius: 4px;
+  padding: 10px 12px;
+  margin-block: 0 12px;
+  font:
+    13px/1.5 Inter,
+    sans-serif;
+  color: var(--text-primary);
+}
+.hb-lab .lab-error {
+  border-color: var(--error);
+  background: color-mix(in srgb, var(--error) 10%, var(--bg-secondary));
+}
+.hb-lab .lab-training progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent-primary);
+}
+.hb-lab .lab-training text {
+  font: 11px var(--code);
+  fill: var(--ink);
+}
+.hb-lab .lab-card .lab-training svg {
+  max-height: 220px;
+}
+.hb-lab .lens-grid {
+  max-height: 300px;
+}
+.hb-lab .lens-grid td {
+  text-align: center;
+}
+.hb-lab .lens-grid caption {
+  caption-side: top;
+  color: var(--ink);
+}
+.hb-lab .lab-card pre {
+  font-family: var(--code);
+}
+.hb-lab :focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+@media (max-width: 1000px) {
+  .hb-lab .lab-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hb-lab .lab-results {
+    max-height: none;
+    position: static;
+  }
+}
+@media (max-width: 550px) {
+  .hb-lab .lab-card {
+    padding: 12px;
+  }
+  .hb-lab .lab-tabs,
+  .hb-lab .lab-input-row {
+    flex-wrap: wrap;
+  }
+  .hb-lab .lab-fields {
+    grid-template-columns: 1fr;
+  }
+}

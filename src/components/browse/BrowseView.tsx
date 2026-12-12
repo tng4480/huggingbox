@@ -1,295 +1,165 @@
-import { useEffect, useRef, useCallback } from 'react';
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import { useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import { create } from 'zustand';
+import { AlertCircle, Check, FlaskConical, MemoryStick, RefreshCw } from 'lucide-react';
 import { useAppStore } from '../../stores/appStore';
-import { fetchModels, modelMatchesSizeFilter, PIPELINE_OPTIONS, SIZE_OPTIONS, SORT_OPTIONS } from '../../services/huggingfaceApi';
-import type { FetchModelsParams } from '../../services/huggingfaceApi';
+import { fetchModelPage, formatBytes, PIPELINE_OPTIONS, SIZE_OPTIONS, SORT_OPTIONS } from '../../services/huggingfaceApi';
+import { discover } from './discovery';
 import ModelCard from './ModelCard';
 import SearchBar from './SearchBar';
 import FilterDropdown from './FilterDropdown';
-import SkeletonCard from '../shared/SkeletonCard';
-import Button from '../shared/Button';
 
-const PAGE_SIZE = 24;
+import Button from '../shared/Button';
+import './browse.css';
+
+const shortcuts = [
+  ['Text generation', 'text-generation'], ['Text classification', 'text-classification'],
+  ['Image classification', 'image-classification'], ['Transcribe audio', 'automatic-speech-recognition'],
+  ['Generate images', 'text-to-image'],
+];
+
+// Keep search continuation and client filters across navigation, without storing Hub cursors on disk.
+const useCatalog = create(() => ({ fits: false, trainable: false, next: null as string | null, key: '', scroll: 0, pageEnds: [] as number[] }));
+
+// A token change invalidates cached pages, including when Settings is mounted instead.
+useAppStore.subscribe((state, previous) => {
+  if (state.settings.hfToken !== previous.settings.hfToken) useCatalog.setState({key: '', next: null, scroll: 0});
+});
 
 export default function BrowseView() {
-  const {
-    models,
-    modelsLoading,
-    modelsError,
-    modelsPage,
-    modelsHasMore,
-    searchQuery,
-    pipelineFilter,
-    sizeFilter,
-    sortFilter,
-    browseScrollPosition,
-    setModels,
-    appendModels,
-    setModelsPage,
-    setModelsHasMore,
-    setModelsLoading,
-    setModelsError,
-    setPipelineFilter,
-    setSizeFilter,
-    setSortFilter,
-    setBrowseScrollPosition,
-    settings,
-  } = useAppStore();
-
+  const models = useAppStore(s => s.models);
+  const loading = useAppStore(s => s.modelsLoading);
+  const error = useAppStore(s => s.modelsError);
+  const search = useAppStore(s => s.searchQuery);
+  const pipeline = useAppStore(s => s.pipelineFilter);
+  const size = useAppStore(s => s.sizeFilter);
+  const sort = useAppStore(s => s.sortFilter);
+  const hfToken = useAppStore(s => s.settings.hfToken);
+  const totalRam = useAppStore(s => s.systemInfo.totalRam);
+  const drafts = useAppStore(s => s.workspaceDrafts);
+  const cache = useAppStore(s => s.modelCache);
+  const { setPipelineFilter, setSortFilter, setSizeFilter } = useAppStore.getState();
+  const {fits, trainable, next, pageEnds} = useCatalog();
   const scrollRef = useRef<HTMLDivElement>(null);
-  // Holds the AbortController for the current in-flight request
   const abortRef = useRef<AbortController | null>(null);
+  const key = JSON.stringify([search, pipeline, sort]);
+  const prioritizeFit = Boolean(totalRam && !search && sort === 'trendingScore');
 
-  // Restore scroll position when returning to browse
-  useEffect(() => {
-    if (scrollRef.current && browseScrollPosition > 0) {
-      scrollRef.current.scrollTop = browseScrollPosition;
+  const load = useCallback(async (cursor: string | null) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    if (!cursor) {
+      scrollRef.current?.scrollTo(0, 0);
+      useCatalog.setState({ key: '', next: null, pageEnds: [] });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const loadModels = useCallback(
-    async (reset: boolean, search: string, pipeline: string | null, page: number, sort?: FetchModelsParams['sort']) => {
-      // Cancel any in-flight request immediately
-      if (abortRef.current) {
-        abortRef.current.abort();
+    useAppStore.setState({ modelsLoading: true, modelsError: null, ...(!cursor && { models: [] }) });
+    try {
+      const page = await fetchModelPage({search, pipeline_tag: pipeline ?? undefined, sort, cursor: cursor ?? undefined}, hfToken, controller.signal);
+      if (controller.signal.aborted) return;
+      const existing = cursor ? useAppStore.getState().models : [];
+      const ids = new Set(existing.map(m => m.modelId));
+      const fresh = page.models.filter(m => !ids.has(m.modelId));
+      const continuation = page.next !== cursor ? page.next : null;
+      useCatalog.setState(s => ({key, next: continuation, pageEnds: [...s.pageEnds, existing.length + fresh.length]}));
+      useAppStore.setState(s => ({
+        models: existing.concat(fresh),
+        modelsPage: cursor ? s.modelsPage + 1 : 0,
+        modelsHasMore: Boolean(continuation),
+        modelsLoading: false,
+      }));
+    } catch {
+      if (!controller.signal.aborted) {
+        useAppStore.setState({modelsLoading: false, modelsError: 'Couldn’t load Hugging Face models. Check your connection or token.'});
       }
-      const controller = new AbortController();
-      abortRef.current = controller;
-
-      setModelsLoading(true);
-      setModelsError(null);
-
-      try {
-        const data = await fetchModels(
-          {
-            search: search || undefined,
-            pipeline_tag: pipeline || undefined,
-            page,
-            limit: PAGE_SIZE,
-            sort: sort ?? sortFilter,
-          },
-          settings.hfToken || undefined,
-          controller.signal
-        );
-
-        // If this request was superseded, ignore its result
-        if (controller.signal.aborted) return;
-
-        const filtered = sizeFilter
-          ? data.filter((m) => modelMatchesSizeFilter(m, sizeFilter))
-          : data;
-
-        if (reset) {
-          setModels(filtered);
-          setModelsPage(0);
-        } else {
-          // Deduplicate against existing models to prevent HF API pagination overlap
-          const existingIds = new Set(useAppStore.getState().models.map((m) => m.modelId ?? m.id));
-          appendModels(filtered.filter((m) => !existingIds.has(m.modelId ?? m.id)));
-        }
-        setModelsHasMore(data.length === PAGE_SIZE);
-      } catch (err) {
-        if (controller.signal.aborted) return; // expected — ignore
-        setModelsError("Couldn't reach Hugging Face. Check your connection and try again.");
-      } finally {
-        if (!controller.signal.aborted) {
-          setModelsLoading(false);
-        }
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sizeFilter, sortFilter, settings.hfToken]
-  );
-
-  // Initial load
-  useEffect(() => {
-    if (models.length === 0) {
-      loadModels(true, searchQuery, pipelineFilter, 0);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hfToken, key, pipeline, search, sort]);
 
-  function handleSearch(q: string) {
-    loadModels(true, q, pipelineFilter, 0);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const catalog = useCatalog.getState();
+    if (catalog.key === key && el) el.scrollTop = catalog.scroll;
+    else void load(null);
+    return () => {
+      abortRef.current?.abort();
+      useCatalog.setState({scroll: el?.scrollTop ?? 0});
+      if (useAppStore.getState().modelsLoading) useAppStore.setState({ modelsLoading: false });
+    };
+  }, [key, load]);
+
+  // Detail responses include precise file sizes for recently inspected checkpoints.
+  const visible = useMemo(() => {
+    const loaded = models.map(model => cache[model.modelId] ?? model);
+    const options = {totalRam, fits: fits && !!totalRam, trainable, size, prioritizeFit, drafts};
+    // Keep previously rendered cards in place as the user scrolls into another page.
+    if (!prioritizeFit || pageEnds.length < 2) return discover(loaded, options);
+    return pageEnds.flatMap((end, i) => discover(loaded.slice(pageEnds[i - 1] ?? 0, end), options));
+  }, [models, cache, totalRam, fits, trainable, size, prioritizeFit, drafts, pageEnds]);
+
+  function filter(changes: Partial<{fits: boolean; trainable: boolean}>, newSize = size) {
+    scrollRef.current?.scrollTo(0, 0);
+    useCatalog.setState(changes);
+    if (newSize !== size) setSizeFilter(newSize);
   }
-
-  function handlePipelineChange(val: string) {
-    setPipelineFilter(val || null);
-    loadModels(true, searchQuery, val || null, 0);
-  }
-
-  function handleSizeChange(val: string) {
-    setSizeFilter(val || null);
-    loadModels(true, searchQuery, pipelineFilter, 0);
-  }
-
-  function handleSortChange(val: string) {
-    const sort = (val || 'trendingScore') as FetchModelsParams['sort'];
-    setSortFilter(sort!);
-    loadModels(true, searchQuery, pipelineFilter, 0, sort);
-  }
-
-  function handleLoadMore() {
-    const nextPage = modelsPage + 1;
-    setModelsPage(nextPage);
-    loadModels(false, searchQuery, pipelineFilter, nextPage);
-  }
-
-  // Infinite scroll
-  function handleScroll(e: React.UIEvent<HTMLDivElement>) {
-    const el = e.currentTarget;
-    setBrowseScrollPosition(el.scrollTop);
-    if (!modelsHasMore || modelsLoading) return;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) {
-      handleLoadMore();
-    }
-  }
-
-  const displayModels = sizeFilter
-    ? models.filter((m) => modelMatchesSizeFilter(m, sizeFilter))
-    : models;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      <div className="task-shortcuts" aria-label="Choose a task"><span>Start with a task:</span>{[
-        ['Text generation', 'text-generation'], ['Transcribe audio', 'automatic-speech-recognition'], ['Generate images', 'text-to-image'],
-      ].map(([label, task]) => <Button key={task} onClick={() => handlePipelineChange(task)}>{label}</Button>)}<span>RAM estimates are not runtime verification.</span></div>
-      {/* Search + Filters bar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 'var(--space-sm)',
-          padding: 'var(--space-md) var(--space-xl)',
-          borderBottom: '1px solid var(--border)',
-          flexShrink: 0,
-          height: '56px',
-          backgroundColor: 'var(--bg-primary)',
-        }}
-      >
-        <SearchBar onSearch={handleSearch} />
-        <FilterDropdown
-          options={PIPELINE_OPTIONS}
-          value={pipelineFilter ?? ''}
-          onChange={handlePipelineChange}
-          placeholder="Pipeline"
-        />
-        <FilterDropdown
-          options={SIZE_OPTIONS}
-          value={sizeFilter ?? ''}
-          onChange={handleSizeChange}
-          placeholder="Size"
-        />
-        <FilterDropdown
-          options={SORT_OPTIONS}
-          value={sortFilter}
-          onChange={handleSortChange}
-          placeholder="Sort"
-        />
+    <section className={totalRam?"catalog has-ram":"catalog"} aria-label="Discover models">
+      <div className="catalog-controls">
+        <div className="catalog-heading">
+          <h1>Model index</h1>
+          <span>{totalRam ? formatBytes(totalRam) + ' RAM · Inference estimates only' : 'Hugging Face catalog'}</span>
+        </div>
+        <div className="catalog-tools">
+          <SearchBar />
+          <FilterDropdown options={PIPELINE_OPTIONS} value={pipeline ?? ''} onChange={v => setPipelineFilter(v || null)} placeholder="Pipeline" />
+          <FilterDropdown options={SIZE_OPTIONS} value={size ?? ''} onChange={v => filter({}, v || null)} placeholder="Model size" />
+          <FilterDropdown options={SORT_OPTIONS} value={sort} onChange={v => setSortFilter(v as typeof sort)} placeholder="Sort by" />
+        </div>
+        <div className="catalog-tasks" role="group" aria-label="Quick filters">
+          <button aria-pressed={fits && !!totalRam} disabled={!totalRam} onClick={() => filter({fits: !fits})}
+            title="Estimated inference memory below 60% of system RAM">
+            <MemoryStick size={16} strokeWidth={1.5} /> Fits RAM
+          </button>
+          <button aria-pressed={trainable} onClick={() => filter({trainable: !trainable})}
+            title="Likely training candidates based on task and checkpoint files. Verify architecture and memory in Lab.">
+            <FlaskConical size={16} strokeWidth={1.5} /> Training candidates
+          </button>
+          {shortcuts.map(([label, tag]) => (
+            <button key={tag} aria-pressed={pipeline === tag} onClick={() => setPipelineFilter(pipeline === tag ? null : tag)}>
+              {pipeline === tag && <Check size={14} strokeWidth={1.5} />}{label}
+            </button>
+          ))}
+        </div>
       </div>
-
-      {/* Scrollable model grid */}
-      <div
-        ref={scrollRef}
-        onScroll={handleScroll}
-        style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-xl)' }}
-      >
-        {/* Error state */}
-        {modelsError && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 'var(--space-sm)',
-              backgroundColor: 'rgba(239,68,68,0.1)',
-              border: '1px solid var(--error)',
-              borderRadius: '6px',
-              padding: 'var(--space-md) var(--space-lg)',
-              marginBottom: 'var(--space-lg)',
-              color: 'var(--error)',
-              fontFamily: '"Inter", sans-serif',
-              fontSize: '14px',
-            }}
-          >
-            <AlertCircle size={16} strokeWidth={1.5} style={{ flexShrink: 0 }} />
-            <span style={{ flex: 1 }}>{modelsError}</span>
-            <Button
-              variant="secondary"
-              icon={<RefreshCw size={14} strokeWidth={1.5} />}
-              onClick={() => loadModels(true, searchQuery, pipelineFilter, 0)}
-              style={{ borderColor: 'var(--error)', color: 'var(--error)' }}
-            >
-              Retry
-            </Button>
+      <div ref={scrollRef} className="catalog-results" onScroll={e => {
+        const el = e.currentTarget;
+        if (next && !error && !useAppStore.getState().modelsLoading && el.scrollHeight - el.scrollTop - el.clientHeight < 200) void load(next);
+      }}>
+        <div className="catalog-summary" role="status">
+          {loading ? 'Loading models…' : visible.length + ' of ' + models.length + ' loaded'}
+          {prioritizeFit && !fits && ' · RAM fit first on each page'}
+          {trainable && ' · File and task match only. Lab checks compatibility.'}
+        </div>
+        {!!visible.length && <div className="catalog-grid">
+          <div className="model-row model-columns" aria-hidden="true"><span>Model / Publisher</span><span>Task</span><span>Downloads</span><span>Size</span><span>Est. RAM</span>{!!totalRam&&<span>Fit</span>}</div>
+          {visible.map(model => <ModelCard key={model.modelId ?? model.id} model={model} totalRam={totalRam} />)}
+        </div>}
+        {error && <div className="catalog-notice" role="alert">
+          <AlertCircle size={18} strokeWidth={1.5} /> {error}
+          <Button variant="secondary" icon={<RefreshCw size={16} strokeWidth={1.5} />} onClick={() => void load(next)}>Retry</Button>
+        </div>}
+        {!loading && !error && !visible.length && (
+          <div className="catalog-notice">
+            {models.length ? 'No matches in the loaded results.' : 'No models found. Try another model name or task.'}
+            {(size || fits || trainable) && <Button onClick={() => filter({fits: false, trainable: false}, null)}>Clear local filters</Button>}
           </div>
         )}
-
-        {/* Loading skeleton (initial / search reset) */}
-        {modelsLoading && models.length === 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-lg)' }}>
-            {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)}
-          </div>
-        )}
-
-        {/* Inline loading indicator when refreshing existing results */}
-        {modelsLoading && models.length > 0 && (
-          <div
-            style={{
-              height: '2px',
-              background: `linear-gradient(90deg, var(--accent-primary) 0%, transparent 100%)`,
-              borderRadius: '1px',
-              marginBottom: 'var(--space-lg)',
-              animation: 'shimmer 1.2s linear infinite',
-              backgroundSize: '400px 100%',
-            }}
-          />
-        )}
-
-        {/* Empty state */}
-        {!modelsLoading && !modelsError && displayModels.length === 0 && (
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 'var(--space-3xl)',
-              color: 'var(--text-muted)',
-              fontFamily: '"Inter", sans-serif',
-              fontSize: '14px',
-              gap: 'var(--space-sm)',
-            }}
-          >
-            <p>
-              No models found{searchQuery ? ` for "${searchQuery}"` : ''}.
-              {searchQuery ? ' Try a different search term.' : ''}
-            </p>
-          </div>
-        )}
-
-        {/* Model grid */}
-        {displayModels.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-lg)' }}>
-            {displayModels.map((model) => (
-              <ModelCard key={model.modelId ?? model.id} model={model} />
-            ))}
-          </div>
-        )}
-
-        {/* Load more / pagination skeletons */}
-        {modelsHasMore && displayModels.length > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 'var(--space-xl)' }}>
-            {modelsLoading ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-lg)', width: '100%' }}>
-                {Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)}
-              </div>
-            ) : (
-              <Button variant="secondary" onClick={handleLoadMore}>Load More</Button>
-            )}
-          </div>
-        )}
+        {loading && <div className="catalog-grid" aria-hidden>
+          {Array.from({ length: models.length ? 3 : 6 }).map((_, i) => <div className="skeleton" key={i} />)}
+        </div>}
+        {!loading && !error && next && <div className="catalog-more">
+          <Button variant="secondary" onClick={() => void load(next)}>Load more</Button>
+        </div>}
       </div>
-    </div>
+    </section>
   );
 }

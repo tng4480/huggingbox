@@ -819,9 +819,9 @@ function WorkspaceLayout({
     return targetPath;
   }, [editorCode, modelId, selectedFilePath, settings.modelStoragePath]);
 
-  async function handleRun(repair = false) {
+  async function handleRun(repair = false, prepareOnly = false) {
     const trimmedInput = inputValue.trim();
-    if (supportsMultimodalModes) {
+    if (!prepareOnly && supportsMultimodalModes) {
       if (multimodalTask === 'visual-question-answering') {
         if (!multimodalImagePath.trim()) {
           await messageDialog('Select an image before running visual question answering.', {
@@ -849,7 +849,7 @@ function WorkspaceLayout({
         return;
       }
     }
-    if (supportsDiffusionModes) {
+    if (!prepareOnly && supportsDiffusionModes) {
       if (!trimmedInput) {
         await messageDialog('Enter a prompt before running this diffusion model.', {
           kind: 'warning',
@@ -870,7 +870,7 @@ function WorkspaceLayout({
       }
     }
     if (
-      ['automatic-speech-recognition', 'audio-classification'].includes(model.pipeline_tag ?? '') &&
+      !prepareOnly && ['automatic-speech-recognition', 'audio-classification'].includes(model.pipeline_tag ?? '') &&
       !trimmedInput
     ) {
       await messageDialog('Select an audio file before running this model.', {
@@ -880,7 +880,7 @@ function WorkspaceLayout({
     }
 
     try {
-      const scriptRelativePath = await saveEditorFile();
+      const scriptRelativePath = prepareOnly ? (selectedFilePath || 'huggingbox_main.py') : await saveEditorFile();
       await runCode({
         modelId,
         ggufFile: resolveGgufFile(model, selectedGguf)?.name,
@@ -895,7 +895,8 @@ function WorkspaceLayout({
         envStoragePath: settings.envStoragePath || undefined,
         scriptRelativePath,
         runtimeSourceCode: editorCode,
-        runMode,
+        prepareOnly,
+        runMode: prepareOnly ? 'prepared' : runMode,
         diffusionMode: supportsDiffusionModes ? diffusionMode : undefined,
         outputDir: supportsDiffusionModes ? 'outputs' : undefined,
         negativePrompt: supportsDiffusionModes ? negativePrompt : undefined,
@@ -1054,6 +1055,7 @@ function WorkspaceLayout({
         )}
         <div className="workspace-actions">
           <Button onClick={() => setShowAdvanced(v => !v)}>{showAdvanced ? 'Hide code & files' : 'Code & files'}</Button>
+          <Button disabled={Boolean(activeJobId) || !editorCode.trim()} onClick={() => void handleRun(false, true)}>Prepare without running</Button>
           <Button disabled={Boolean(activeJobId)} onClick={() => void handleRun(true)}>Repair setup &amp; retry</Button>
           {activeJobId && activeModel !== modelId && <Button onClick={() => useAppStore.getState().navigateToModel(activeModel!)}>Open running model</Button>}
         </div>

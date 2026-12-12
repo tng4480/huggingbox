@@ -1,0 +1,307 @@
+.exp-view {
+  overflow: auto;
+  padding: 24px clamp(16px, 3vw, 48px);
+  font:
+    14px/1.5 Inter,
+    sans-serif;
+  --exp-muted: color-mix(
+    in srgb,
+    var(--text-secondary),
+    var(--text-primary) 25%
+  );
+  --exp-tint: color-mix(in srgb, var(--accent-primary) 9%, var(--bg-secondary));
+}
+.exp-body {
+  max-width: 1360px;
+  margin: auto;
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.exp-view h1 {
+  font-size: 28px;
+  letter-spacing: -0.6px;
+  font-weight: 600;
+}
+.exp-view h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.exp-view h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.exp-view p,
+.exp-view label,
+.exp-stats span {
+  font-size: 13px;
+  color: var(--exp-muted);
+  overflow-wrap: anywhere;
+}
+.exp-view label {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.exp-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.exp-view header,
+.exp-view article > .exp-line:first-child,
+.exp-history > .exp-line {
+  justify-content: space-between;
+}
+.exp-view button,
+.exp-view input,
+.exp-view select {
+  font:
+    13px/1.4 'JetBrains Mono',
+    monospace;
+  color: var(--text-primary);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-primary);
+  min-width: 0;
+  border-radius: 4px;
+  min-height: 36px;
+  max-width: 100%;
+}
+.exp-view button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  background: var(--bg-secondary);
+  transition:
+    background-color 150ms,
+    border-color 150ms;
+  overflow-wrap: anywhere;
+}
+.exp-view svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.5;
+  flex-shrink: 0;
+}
+.exp-view button.exp-primary {
+  background: var(--accent-primary);
+  color: var(--bg-editor);
+  font-weight: 600;
+  border-color: transparent;
+}
+.exp-view button:hover:enabled {
+  border-color: var(--accent-primary);
+  filter: brightness(1.07);
+}
+.exp-view button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.exp-view button[aria-pressed='true'] {
+  background: var(--exp-tint);
+  border-color: var(--accent-primary);
+}
+.exp-view input,
+.exp-view select {
+  width: 100%;
+  font-family: Inter, sans-serif;
+}
+.exp-layout {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(252px, 32%) minmax(0, 1fr);
+  align-items: start;
+}
+.exp-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 20px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 0;
+}
+.exp-history {
+  position: sticky;
+  top: 0;
+  gap: 12px;
+  padding: 16px;
+  max-height: calc(100vh - 190px);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+.exp-list {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  gap: 4px;
+  padding: 4px;
+}
+.exp-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  flex-shrink: 0;
+  text-align: left;
+  white-space: normal;
+  background: transparent;
+  border-color: transparent;
+}
+.exp-list button strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font:
+    600 14px Inter,
+    sans-serif;
+}
+.exp-list span,
+.exp-status,
+.exp-overline {
+  color: var(--exp-muted);
+  font:
+    12px/1.45 'JetBrains Mono',
+    monospace;
+}
+.exp-view .exp-status[data-state='completed'] {
+  color: color-mix(in srgb, var(--success) 65%, var(--text-primary));
+}
+.exp-view .exp-status[data-state='failed'] {
+  color: color-mix(in srgb, var(--error) 65%, var(--text-primary));
+}
+.exp-overline {
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+}
+.exp-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 8px;
+}
+.exp-stats span {
+  padding: 12px;
+  background: var(--bg-primary);
+  border-radius: 6px;
+}
+.exp-stats strong {
+  display: block;
+  color: var(--text-primary);
+  font:
+    500 16px 'JetBrains Mono',
+    monospace;
+  margin-top: 6px;
+}
+.exp-view table {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.exp-view th,
+.exp-view td {
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  padding: 8px 10px;
+}
+.exp-view th {
+  color: var(--exp-muted);
+  font-weight: 500;
+}
+.exp-view td {
+  font-family: 'JetBrains Mono', monospace;
+}
+.exp-changed,
+.exp-summary {
+  background: var(--exp-tint);
+}
+.exp-summary,
+.exp-view [role='alert'],
+.exp-warning {
+  padding: 12px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+}
+.exp-view [role='alert'] {
+  border-color: var(--error);
+  color: var(--text-primary);
+}
+.exp-view .exp-warning {
+  border-color: var(--warning);
+}
+.exp-tabs {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.exp-sweep {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.exp-fields {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(172px, 1fr));
+  gap: 12px;
+}
+.exp-empty {
+  justify-items: center;
+  padding: 60px 24px;
+  text-align: center;
+}
+.exp-empty > svg {
+  width: 36px;
+  height: 36px;
+  color: var(--accent-primary);
+}
+@media (max-width: 820px) {
+  .exp-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .exp-history {
+    position: static;
+    max-height: 360px;
+  }
+  .exp-card {
+    padding: 12px;
+  }
+}
+
+.exp-sweep details {
+  width: 100%;
+}
+.exp-sweep summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.exp-advisor {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px;
+}
+.exp-advisor h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.exp-advisor h3 svg {
+  color: var(--accent-primary);
+}
+.exp-advisor details[open] summary,
+.exp-advisor details p {
+  margin-bottom: 8px;
+}
+.exp-advisor p:empty {
+  display: none;
+}

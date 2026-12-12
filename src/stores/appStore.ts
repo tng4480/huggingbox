@@ -1,3 +1,4 @@
+import { workspaceStorage } from './workspaceStorage';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
@@ -57,6 +58,7 @@ export type ExecutionState =
 export interface SystemInfo {
   totalRam: number;
   availableRam: number;
+  usedRam?: number;
   gpuName: string | null;
   gpuVram: number | null;
   os: string;
@@ -115,8 +117,10 @@ export interface RunRecord {
   elapsed: number; created: string; runtime: string | null; tokensPerSecond: number | null;
 }
 
-interface AppStore {
+export interface AppStore {
   labJobLabel: string | null;
+  labProject?: string | null;
+  labSweep?: boolean;
   activeJobId: string | null;
   activeRunInput: string;
   workspaceDrafts: Record<string, Record<string, unknown>>;
@@ -126,7 +130,7 @@ interface AppStore {
   setWorkspaceDraft: (modelId: string, patch: Record<string, unknown>) => void;
   finishRun: (state: ExecutionState) => void;
   // Navigation
-  currentView: 'browse' | 'model-detail' | 'my-models' | 'settings' | 'lab';
+  currentView: import('./studio').StudioView | 'model-detail';
   selectedModelId: string | null;
   activeExecutionModelId: string | null;
   activeExecutionEnvModelId: string | null;
@@ -243,7 +247,7 @@ export const useAppStore = create<AppStore>()(persist((set) => ({
     }, ...s.runHistory].slice(0, 20) : s.runHistory,
   })),
   // Navigation
-  currentView: 'browse',
+  currentView: 'projects',
   selectedModelId: null,
   activeExecutionModelId: null,
   activeExecutionEnvModelId: null,
@@ -311,7 +315,7 @@ export const useAppStore = create<AppStore>()(persist((set) => ({
     selectedGpuId: null,
     codeGenerationProvider: 'autorunner',
     claudeAutoInstallDependencies: false,
-    theme: 'dark',
+    theme: 'light',
   },
 
   downloadedModels: [],
@@ -392,5 +396,6 @@ export const useAppStore = create<AppStore>()(persist((set) => ({
   setDownloadedModels: (models) => set({ downloadedModels: models }),
 }), {
   name: 'huggingbox-workspaces-v1',
-  partialize: s => ({workspaceDrafts: {...s.workspaceDrafts, lab: Object.fromEntries(Object.entries(s.workspaceDrafts.lab || {}).filter(([key]) => !key.startsWith('dataset')))}, modelCache: s.modelCache, codeByModel: s.codeByModel, runHistory: s.runHistory}),
+  storage: workspaceStorage,
+  partialize: ({workspaceDrafts,modelCache,codeByModel,runHistory}) => ({workspaceDrafts,modelCache,codeByModel,runHistory}),
 }));

@@ -1,0 +1,291 @@
+/* Shared page rhythm and typography for the experiment workspaces. */
+.app-shell
+  .app-main
+  > :is(
+    .ar-view,
+    .pg-view,
+    .hb-lab,
+    .ds-root,
+    .explore-view,
+    .exp-view,
+    .hb-library,
+    .pref-view,
+    .portable,
+    .hb-deploy
+  ) {
+  padding-inline: clamp(22px, 5%, 90px);
+  padding-top: 22px;
+}
+.app-shell
+  .app-main
+  :is(
+    .ar-view,
+    .pg-view,
+    .hb-lab,
+    .ds-root,
+    .explore-view,
+    .exp-view,
+    .hb-library,
+    .pref-view,
+    .portable,
+    .hb-deploy,
+    .catalog
+  )
+  h1 {
+  font: 400 clamp(33px, 3.2vw, 48px)/1.1 var(--serif);
+  letter-spacing: -0.045em;
+  margin: 0 0 5px;
+}
+.app-main .hb-lab .lab-title h1 svg {
+  display: none;
+}
+.app-shell
+  .app-main
+  :is(
+    .ar-view,
+    .pg-view,
+    .hb-lab,
+    .ds-root,
+    .explore-view,
+    .exp-view,
+    .hb-library,
+    .pref-view,
+    .portable,
+    .hb-deploy
+  )
+  h2 {
+  font: 400 23px/1.18 var(--serif);
+  letter-spacing: -0.026em;
+}
+.app-shell
+  .app-main
+  :is(
+    .ar-view,
+    .pg-view,
+    .hb-lab,
+    .ds-root,
+    .explore-view,
+    .exp-view,
+    .hb-library,
+    .pref-view,
+    .portable,
+    .hb-deploy,
+    .catalog
+  )
+  :is(button, select, input:not([type='range']), textarea, summary) {
+  border-radius: 3px;
+}
+.app-shell
+  .app-main
+  :is(
+    .ar-view,
+    .pg-view,
+    .hb-lab,
+    .ds-root,
+    .explore-view,
+    .exp-view,
+    .hb-library,
+    .pref-view,
+    .portable,
+    .hb-deploy
+  )
+  :is(button, summary) {
+  font-family: Inter, sans-serif;
+  letter-spacing: normal;
+}
+.app-shell
+  .app-main
+  :is(
+    .ar-view,
+    .pg-view,
+    .hb-lab,
+    .ds-root,
+    .explore-view,
+    .exp-view,
+    .hb-library,
+    .pref-view,
+    .portable,
+    .hb-deploy
+  )
+  :is(select, input:not([type='checkbox'], [type='radio'], [type='range']), textarea) {
+  background-color: var(--bg-secondary);
+}
+.app-shell
+  .app-main
+  :is(
+    .ar-panel,
+    .lab-card,
+    .explore-panel,
+    .ds-panel,
+    .exp-card,
+    .pref-grid form,
+    .pref-grid aside,
+    .pg-center,
+    .pg-controls,
+    .hb-library-stats
+  ) {
+  border: 0;
+  border-top: 1px solid var(--text-primary);
+  border-radius: 0;
+  background: transparent;
+  padding-inline: 0;
+  box-shadow: none;
+}
+.app-shell
+  .app-main
+  :is(
+    .ar-pair,
+    .ar-inputs,
+    .ds-grid,
+    .ds-start,
+    .lab-layout,
+    .pg-layout,
+    .ex-layout,
+    .exp-layout,
+    .pref-grid
+  ) {
+  column-gap: clamp(24px, 3.5vw, 60px);
+}
+.app-shell
+  .app-main
+  :is(.ar-primary, .pg-primary, .exp-primary, .hb-library-cta, .ds-primary, .ex-primary):is(
+    button,
+    button:hover
+  ) {
+  color: var(--bg-primary);
+}
+.app-shell .app-main :is(.lab-results, .exp-history, .ds-insights) {
+  max-height: calc(100vh - 210px);
+}
+.app-main .ar-view .ar-b {
+  --ar-side: var(--pin);
+}
+.app-main .ar-view .ar-tag {
+  border: 0;
+  border-radius: 0;
+  color: var(--bg-primary);
+  background: var(--ar-side);
+  font: italic 21px var(--serif);
+  height: 29px;
+  width: 29px;
+}
+.app-main .ar-view .ar-b .ar-tag {
+  background: var(--text-primary);
+}
+.app-main .ar-shell {
+  position: relative;
+}
+.app-main .ar-view .ar-history:not([open]) {
+  position: absolute;
+  right: 0;
+  top: 7px;
+}
+.app-main .ar-view .ar-history summary {
+  color: var(--accent-primary);
+}
+.app-main .ar-view .ar-shell:has(.ar-history) header.ar-bar {
+  padding-right: 224px;
+}
+.app-main .ar-view .ar-panel h2 {
+  font-size: 25px;
+}
+.app-main .ar-view .ar-tools,
+.app-main .ar-view .ar-panel {
+  gap: 9px;
+}
+.app-main .ar-view .ar-pair > .ar-panel {
+  border-top: 2px solid var(--ar-side, var(--text-primary));
+}
+.app-main .ar-view .ar-pair > .ar-b {
+  border-top-color: var(--text-primary);
+}
+.app-main .pg-view .pg-header {
+  justify-content: flex-start;
+  gap: 24px;
+}
+.app-main .pg-view .pg-actions {
+  margin-left: auto;
+}
+.app-main .pg-view .pg-tabs {
+  background: none;
+  padding: 0;
+  border: none;
+}
+.app-main .pg-view .pg-tabs button[aria-pressed='true'],
+.app-main .hb-lab .lab-tabs button[aria-current='page'],
+.app-main .explore-view .ex-modes button[aria-pressed='true'] {
+  background: var(--paper-blue);
+  border-color: transparent;
+  color: var(--accent-primary);
+}
+.app-main .pg-view .pg-empty .experiment-figure {
+  width: 154px;
+  height: 69px;
+  stroke-width: 1.1;
+  color: var(--ink);
+}
+.app-main .pg-view .pg-empty h2 {
+  font-size: 32px;
+}
+.app-main .pg-view .pg-bar {
+  padding-inline: 0;
+}
+.app-main .pg-view .pg-controls {
+  padding-right: 9px;
+}
+.app-main .pg-view .pg-composer {
+  border-radius: 2px;
+}
+.app-main .explore-view .ex-map {
+  border-radius: 0;
+  background-color: var(--bg-secondary);
+}
+.app-main .explore-view .ex-modes {
+  margin-block: 15px;
+}
+.app-main .explore-view .ex-modes button {
+  border: 0;
+  background: none;
+}
+.app-main .ds-root .ds-panel table th {
+  font: 11px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.app-main .ds-root .ds-sample,
+.app-main .ds-root .ds-edit,
+.app-main .ds-root .ds-label,
+.app-main .hb-library ul,
+.app-main .hb-library li {
+  border-radius: 2px;
+}
+@media (max-width: 950px) {
+  .app-shell
+    .app-main
+    > :is(
+      .ar-view,
+      .pg-view,
+      .hb-lab,
+      .ds-root,
+      .explore-view,
+      .exp-view,
+      .hb-library,
+      .pref-view,
+      .portable,
+      .hb-deploy
+    ) {
+    padding-inline: 22px;
+  }
+  .app-main .ar-view .ar-history:not([open]) {
+    position: static;
+  }
+  .app-main .ar-view .ar-shell:has(.ar-history) header.ar-bar {
+    padding-right: 0;
+  }
+  .app-main .pg-view .pg-header {
+    gap: 8px;
+  }
+  .app-shell .app-main :is(.lab-results, .exp-history, .ds-insights) {
+    max-height: none;
+  }
+}

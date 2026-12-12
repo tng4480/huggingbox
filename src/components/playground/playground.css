@@ -1,0 +1,407 @@
+.pg-view {
+  --pg-label: color-mix(in srgb, var(--text-primary) 36%, var(--text-secondary));
+  --pg-highlight: color-mix(in srgb, var(--accent-primary) 68%, var(--text-primary));
+  --pg-border: 1px solid var(--border);
+  --pg-mono: 'JetBrains Mono', monospace;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  padding: 20px clamp(16px, 2vw, 32px) 24px;
+  gap: 16px;
+  overflow: auto;
+  color: var(--text-primary);
+  font:
+    14px/1.55 Inter,
+    sans-serif;
+}
+.pg-view svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.5;
+  flex: none;
+}
+.pg-view :is(button, summary),
+.pg-view h2,
+.pg-actions,
+.pg-line,
+.pg-tabs,
+.pg-examples {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pg-view :is(button, summary) {
+  cursor: pointer;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--pg-label);
+  font: 500 12px var(--pg-mono);
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.pg-view :is(button, summary):hover:not(:disabled) {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.pg-view button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.pg-view button.pg-link {
+  display: inline;
+  padding: 0;
+  font: inherit;
+  text-decoration: underline;
+  min-height: auto;
+  color: var(--pg-highlight);
+}
+.pg-view button.pg-primary {
+  background: var(--accent-primary);
+  color: var(--bg-primary);
+  padding: 0 16px;
+  font-weight: 600;
+}
+[data-theme='light'] .pg-view button.pg-primary {
+  color: var(--text-primary);
+}
+.pg-view button.pg-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-primary) 85%, var(--bg-primary));
+  color: var(--text-primary);
+}
+.pg-view :is(input, textarea, select) {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: var(--pg-border);
+  border-radius: 4px;
+  font:
+    13px/1.5 Inter,
+    sans-serif;
+  width: 100%;
+  padding: 8px 12px;
+  min-width: 0;
+}
+.pg-view :is(input, select) {
+  height: 36px;
+}
+.pg-view textarea {
+  resize: vertical;
+}
+.pg-view input[type='range'],
+.pg-view progress,
+.pg-view input[type='checkbox'] {
+  padding: 0;
+  accent-color: var(--accent-primary);
+  height: 16px;
+}
+.pg-view input[type='checkbox'] {
+  width: 16px;
+}
+.pg-view label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  color: var(--pg-label);
+  font: 500 12px/1.5 var(--pg-mono);
+}
+.pg-view .pg-check {
+  display: flex;
+  align-items: center;
+  font:
+    13px/1.5 Inter,
+    sans-serif;
+}
+.pg-view :is(input, textarea)::placeholder {
+  color: var(--pg-label);
+}
+.pg-view fieldset {
+  border: none;
+  min-width: 0;
+}
+.pg-view h1 {
+  font-size: 24px;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.pg-view h2 {
+  font-weight: 600;
+  font-size: 16px;
+}
+.pg-view h3 {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pg-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.pg-line.pg-tight {
+  justify-content: flex-start;
+  gap: 4px;
+}
+.pg-header {
+  gap: 16px;
+}
+.pg-tabs {
+  border: var(--pg-border);
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+}
+.pg-tabs button {
+  min-height: 32px;
+}
+.pg-tabs [aria-pressed='true'] {
+  background: var(--bg-primary);
+  color: var(--pg-highlight);
+  border: var(--pg-border);
+}
+.pg-actions {
+  gap: 4px;
+  position: relative;
+}
+.pg-actions summary::-webkit-details-marker {
+  display: none;
+}
+.pg-actions details[open] summary {
+  background: var(--bg-tertiary);
+}
+.pg-view .pg-snapshots {
+  position: absolute;
+  z-index: 10;
+  right: 0;
+  top: 100%;
+  width: min(320px, 85vw);
+  padding: 16px;
+  background: var(--bg-secondary);
+  border: var(--pg-border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pg-snapshots button {
+  border: var(--pg-border);
+}
+.pg-layout {
+  min-height: 400px;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 27%, 360px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+}
+.pg-center,
+.pg-controls {
+  background: var(--bg-secondary);
+  border-radius: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+.pg-view :is(.pg-controls, .pg-center) {
+  border: var(--pg-border);
+}
+.pg-center {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.pg-bar {
+  padding: 8px 16px;
+  min-height: 52px;
+  border-bottom: var(--pg-border);
+}
+.pg-controls {
+  padding: 12px 20px 20px;
+  overflow: auto;
+}
+.pg-controls :is(label, .pg-rule) {
+  margin-top: 16px;
+}
+.pg-controls p,
+.pg-bar > span,
+.pg-composer span,
+.pg-transcript small {
+  color: var(--pg-label);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pg-controls p svg {
+  display: inline;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.pg-controls .pg-source + .pg-source label {
+  margin-top: 4px;
+}
+.pg-controls .pg-source button {
+  font-size: 12px;
+  padding: 0 4px;
+}
+.pg-controls output {
+  color: var(--text-primary);
+}
+.pg-rule {
+  border-bottom: var(--pg-border);
+}
+.pg-pair,
+.pg-dual {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.pg-transcript,
+.pg-empty {
+  overflow: auto;
+  flex: 1;
+  min-height: 120px;
+  padding: 20px;
+}
+.pg-transcript article {
+  padding-bottom: 20px;
+}
+.pg-transcript article > h3,
+.pg-transcript article > .pg-line h3 {
+  color: var(--pg-label);
+}
+.pg-transcript p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pg-answers section {
+  margin-top: 12px;
+  background: var(--bg-primary);
+  padding: 12px 16px;
+  border: var(--pg-border);
+  border-radius: 6px;
+  min-width: 0;
+}
+.pg-answers h3 {
+  color: var(--pg-highlight);
+}
+.pg-answers small {
+  display: block;
+  margin-top: 12px;
+  font: 12px var(--pg-mono);
+}
+.pg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.pg-empty > svg {
+  min-height: 32px;
+  width: 32px;
+  color: var(--pg-highlight);
+  margin-top: auto;
+}
+.pg-empty > :last-child {
+  margin-bottom: auto;
+}
+.pg-empty h2 {
+  font-size: 20px;
+}
+.pg-empty p {
+  color: var(--pg-label);
+  max-width: 400px;
+}
+.pg-examples {
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 8px;
+}
+.pg-examples button {
+  background: var(--bg-primary);
+  border: var(--pg-border);
+}
+.pg-batch {
+  border-top: var(--pg-border);
+  border-bottom: none;
+  justify-content: flex-end;
+}
+.pg-batch span {
+  margin-right: auto;
+}
+.pg-batch button:last-child {
+  color: var(--pg-highlight);
+}
+.pg-composer {
+  margin: 12px 16px 16px;
+  border: var(--pg-border);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  padding: 12px;
+}
+.pg-composer textarea {
+  border: 0;
+  min-height: 56px;
+  max-height: 30vh;
+  padding: 4px;
+  font-size: 14px;
+}
+.pg-composer button:last-child {
+  margin-left: auto;
+}
+.pg-notice,
+.pg-progress {
+  background: var(--bg-secondary);
+  overflow-wrap: anywhere;
+  border: var(--pg-border);
+  border-radius: 6px;
+  padding: 8px 16px;
+}
+.pg-progress {
+  font: 12px var(--pg-mono);
+  margin: 0 16px;
+  overflow-wrap: anywhere;
+}
+.pg-progress progress {
+  width: 100%;
+}
+.pg-error,
+.pg-view button.pg-stop {
+  color: color-mix(in srgb, var(--error) 54%, var(--text-primary));
+  border-color: var(--error);
+}
+@media (max-width: 1000px) {
+  .pg-dual {
+    grid-template-columns: 1fr;
+  }
+  .pg-header {
+    gap: 8px;
+  }
+}
+@media (max-width: 800px) {
+  .pg-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+  }
+  .pg-center {
+    min-height: 540px;
+  }
+  .pg-controls {
+    overflow: visible;
+    grid-row: 1;
+  }
+  .pg-actions {
+    flex-wrap: wrap;
+  }
+  .pg-view .pg-snapshots {
+    left: 0;
+    right: auto;
+  }
+  .pg-transcript {
+    max-height: 60vh;
+    flex: auto;
+  }
+}

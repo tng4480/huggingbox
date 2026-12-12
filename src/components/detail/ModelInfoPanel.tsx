@@ -3,6 +3,7 @@ import { ExternalLink, Download, HardDrive, Cpu } from 'lucide-react';
 import type { HFModelDetail } from '../../stores/appStore';
 import { useAppStore } from '../../stores/appStore';
 import Badge from '../shared/Badge';
+import ModelActions from '../browse/ModelActions';
 import Button from '../shared/Button';
 import {
   estimateModelSize,
@@ -10,7 +11,9 @@ import {
   formatDownloads,
   getModelFormatInfo,
   getGgufFiles,
+  isModelSizeEstimated,
   resolveGgufFile,
+  recommendGguf,
 } from '../../services/huggingfaceApi';
 import { estimateRamBytes, getCompatibility } from '../../utils/ramEstimation';
 
@@ -26,7 +29,7 @@ const COMPAT_CONFIG = {
   compatible: { color: 'var(--success)', dot: 'var(--success)', label: 'Estimated to fit in RAM — runtime not yet verified' },
   tight: { color: 'var(--warning)', dot: 'var(--warning)', label: 'May be tight — close other apps' },
   'too-large': { color: 'var(--error)', dot: 'var(--error)', label: 'Too large for your device' },
-  unknown: { color: 'var(--text-muted)', dot: 'var(--text-muted)', label: 'Compatibility unknown' },
+  unknown: { color: 'var(--text-secondary)', dot: 'var(--text-secondary)', label: 'Compatibility unknown' },
 };
 
 const MAX_DESC = 300;
@@ -46,6 +49,7 @@ export default function ModelInfoPanel({
   const ggufFiles = getGgufFiles(model);
   const activeGguf = resolveGgufFile(model, selectedGguf);
 
+  const suggestedGguf = recommendGguf(model, totalRam, selectedGguf);
   const sizeBytes = estimateModelSize(model, selectedGguf);
   const ramEstBytes = estimateRamBytes(model, selectedGguf);
   const compat = getCompatibility(model, totalRam, selectedGguf);
@@ -81,7 +85,7 @@ export default function ModelInfoPanel({
   const metaLabelStyle = {
     fontFamily: '"JetBrains Mono", monospace',
     fontSize: '11px',
-    color: 'var(--text-muted)',
+    color: 'var(--text-secondary)',
     textTransform: 'uppercase' as const,
     letterSpacing: '0.06em',
     marginBottom: '2px',
@@ -103,7 +107,7 @@ export default function ModelInfoPanel({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)' }}>
         <Badge pipeline_tag={model.pipeline_tag} />
         {orgName && (
-          <div style={{ fontFamily: '"Inter", sans-serif', fontSize: '14px', color: 'var(--text-muted)' }}>
+          <div style={{ fontFamily: '"Inter", sans-serif', fontSize: '14px', color: 'var(--text-secondary)' }}>
             {orgName}
           </div>
         )}
@@ -111,6 +115,7 @@ export default function ModelInfoPanel({
           style={{
             fontFamily: '"Inter", sans-serif',
             fontSize: '24px',
+            overflowWrap: 'anywhere',
             fontWeight: 600,
             color: 'var(--text-primary)',
             margin: 0,
@@ -147,15 +152,15 @@ export default function ModelInfoPanel({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
           gap: 'var(--space-sm)',
         }}
       >
         {[
           {
-            label: 'Size',
+            label: 'Weights',
             icon: <HardDrive size={14} strokeWidth={1.5} />,
-            value: sizeBytes > 0 ? formatBytes(sizeBytes) : '—',
+            value: sizeBytes > 0 ? (isModelSizeEstimated(model, selectedGguf) ? '~' : '') + formatBytes(sizeBytes) : '—',
           },
           {
             label: 'Downloads',
@@ -195,7 +200,7 @@ export default function ModelInfoPanel({
       {ggufFiles.length > 1 && activeGguf && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <label htmlFor="gguf-select" style={metaLabelStyle}>
-            Quantization ({ggufFiles.length} files)
+            Quantization ({ggufFiles.length} options)
           </label>
           <select
             id="gguf-select"
@@ -218,8 +223,14 @@ export default function ModelInfoPanel({
               </option>
             ))}
           </select>
-          <div style={{ fontFamily: '"Inter", sans-serif', fontSize: '12px', color: 'var(--text-muted)' }}>
-            Size and RAM estimate are for the selected file only. This file is the one that will be downloaded and run.
+          {suggestedGguf && (
+            <Button variant="secondary" icon={<Cpu size={16} strokeWidth={1.5} />}
+              onClick={() => setSelectedGguf(suggestedGguf.name)}>
+              Try {suggestedGguf.quant} · {formatBytes(suggestedGguf.size)} for a better RAM fit
+            </Button>
+          )}
+          <div style={{ fontFamily: '"Inter", sans-serif', fontSize: '12px', color: 'var(--text-secondary)' }}>
+            Estimates include all shards for the chosen quantization.
           </div>
         </div>
       )}
@@ -261,7 +272,7 @@ export default function ModelInfoPanel({
               style={{
                 fontFamily: '"JetBrains Mono", monospace',
                 fontSize: '11px',
-                color: 'var(--text-muted)',
+                color: 'var(--text-secondary)',
                 textTransform: 'uppercase',
                 letterSpacing: '0.06em',
                 marginBottom: '4px',
@@ -304,6 +315,7 @@ export default function ModelInfoPanel({
           {preparing ? 'Preparing recipe…' : 'Open workspace'}
         </Button>
 
+        <ModelActions model={model} />
         {codeGenerationError && (
           <p
             style={{

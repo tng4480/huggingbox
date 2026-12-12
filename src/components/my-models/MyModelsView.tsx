@@ -1,177 +1,344 @@
-import { useEffect, useState } from 'react';
-import { PackageOpen } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isTauri } from '@tauri-apps/api/core';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
+import {
+  ArrowUpRight,
+  Box,
+  CirclePlay,
+  Database,
+  FolderOpen,
+  HardDrive,
+  Layers,
+  PackageOpen,
+  Pin,
+  PinOff,
+  RefreshCw,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { useAppStore } from '../../stores/appStore';
-import Button from '../shared/Button';
+import { openStudio, useStudio } from '../../stores/studio';
 import { confirmDialog } from '../../services/dialogs';
-import { deleteDownloadedModel, listDownloadedModels } from '../../services/modelStorage';
+import { deleteDownloadedModel } from '../../services/modelStorage';
+import { formatBytes, libraryEntries, scanStorage, type Report, type Cache } from './inventory';
+import { readWinners, unpinWinner, type Winner } from './winners';
+import StoragePanel from './StoragePanel';
+import './library.css';
+
+const filters = ['All', 'Downloads', 'Trained', 'Pinned'] as const;
 
 export default function MyModelsView() {
-  const downloadedModels = useAppStore((s) => s.downloadedModels);
-  const setCurrentView = useAppStore((s) => s.setCurrentView);
-  const setDownloadedModels = useAppStore((s) => s.setDownloadedModels);
-  const storagePath = useAppStore((s) => s.settings.modelStoragePath);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [deletingModelId, setDeletingModelId] = useState<string | null>(null);
   const navigateToModel = useAppStore((s) => s.navigateToModel);
+  const storagePath = useAppStore((s) => s.settings.modelStoragePath);
+  const project = useStudio((s) => s.projectId);
+  const running = useAppStore((s) => Boolean(s.activeJobId || s.labJobLabel));
+  const [report, setReport] = useState<Report | null>(null);
+  const [winners, setWinners] = useState<Winner[]>([]);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const [verified, setVerified] = useState(false);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<(typeof filters)[number]>('All');
+  const [sort, setSort] = useState('latest');
+  const [limit, setLimit] = useState(40);
+  const requestId = useRef(0);
+  const refresh = useCallback(
+    async (verify = false) => {
+      const id = ++requestId.current;
+      setError('');
+      setVerified(false);
+      if (!isTauri()) return;
+      setStatus(verify ? 'Checking duplicate files…' : 'Reading storage…');
+      try {
+        const next = await scanStorage(storagePath, verify);
+        if (requestId.current !== id) return;
+        setReport(next);
+        setVerified(verify);
+        useAppStore.getState().setDownloadedModels(
+          next.models.map((m) => ({
+            id: m.id,
+            name: m.id,
+            sizeBytes: m.bytes,
+            lastUsed: String(m.prepared),
+            pipeline_tag: m.pipeline,
+            storagePath: m.path,
+          })),
+        );
+      } catch (e) {
+        if (requestId.current === id) setError('Could not read model storage. ' + String(e));
+      } finally {
+        if (requestId.current === id) setStatus('');
+      }
+    },
+    [storagePath],
+  );
 
   useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        const rows = await listDownloadedModels(storagePath);
-        if (mounted) {
-          setDownloadedModels(rows);
-          setLoadError(null);
-        }
-      } catch {
-        if (mounted) setLoadError('Could not load downloaded models from storage.');
-      }
-    })();
+    setReport(null);
+    void refresh();
     return () => {
-      mounted = false;
+      requestId.current++;
     };
-  }, [setDownloadedModels, storagePath]);
-
-  async function refreshDownloadedModels() {
+  }, [refresh]);
+  useEffect(() => {
     try {
-      const rows = await listDownloadedModels(storagePath);
-      setDownloadedModels(rows);
-      setLoadError(null);
-    } catch {
-      setLoadError('Could not load downloaded models from storage.');
+      setWinners(readWinners());
+    } catch (e) {
+      setWinners([]);
+      setError(String(e));
+    }
+  }, [project]);
+
+  async function remove(cache: Cache) {
+    try {
+      const confirmed = await confirmDialog(
+        'Remove ' +
+          formatBytes(cache.bytes) +
+          ' of cached weights for ' +
+          cache.id +
+          '?\n\nYou will need to download them again to run the model. Scripts, Lab runs and results stay on disk. Saved presets may stop working until you download it again.',
+        { title: 'Remove cached weights?', okLabel: 'Remove weights', cancelLabel: 'Keep weights' },
+      );
+      if (!confirmed) return;
+      setStatus('Removing cached weights…');
+      await deleteDownloadedModel(cache.id, storagePath);
+      await refresh();
+    } catch (e) {
+      setStatus('');
+      setError('Could not remove cached weights. ' + String(e));
     }
   }
 
-  async function handleDeleteModel(modelId: string) {
-    const confirmed = await confirmDialog(
-      `Remove cached weights for:\n${modelId}\n\nThis removes only managed model weights. Your scripts, results and legacy files are preserved.`
-    );
-    if (!confirmed) return;
+  const entries = useMemo(() => libraryEntries(report, winners), [report, winners]);
+  const shown = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase();
+    return entries
+      .filter(
+        (row) =>
+          (filter === 'All' || filter === row.kind) &&
+          [row.name, row.detail, row.path].join(' ').toLocaleLowerCase().includes(term),
+      )
+      .sort((a, b) =>
+        sort === 'size'
+          ? (b.bytes ?? 0) - (a.bytes ?? 0)
+          : sort === 'name'
+            ? a.name.localeCompare(b.name)
+            : b.date - a.date,
+      );
+  }, [entries, filter, query, sort]);
+  useEffect(() => {
+    setLimit(40);
+  }, [filter, query, sort]);
 
-    try {
-      setDeletingModelId(modelId);
-      await deleteDownloadedModel(modelId, storagePath);
-      await refreshDownloadedModels();
-    } catch (error) {
-      setLoadError(`Could not remove cached weights: ${String(error)}`);
-    } finally {
-      setDeletingModelId(null);
-    }
-  }
-
-  if (downloadedModels.length === 0) {
-    return (
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          height: '100%',
-          gap: 'var(--space-xl)',
-          color: 'var(--text-muted)',
-          fontFamily: '"Inter", sans-serif',
-        }}
-      >
-        <PackageOpen size={48} strokeWidth={1} color="var(--text-muted)" />
-        <div style={{ textAlign: 'center' }}>
-          <p style={{ fontSize: '16px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 'var(--space-xs)' }}>
-            No models downloaded yet
-          </p>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
-            {loadError ?? 'Browse models to get started.'}
-          </p>
-        </div>
-        <Button
-          variant="primary"
-          onClick={() => setCurrentView('browse')}
-          icon={
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <circle cx="11" cy="11" r="8" />
-              <path d="m21 21-4.35-4.35" />
-            </svg>
-          }
-        >
-          Browse Models
-        </Button>
-      </div>
-    );
-  }
-
+  const busy = Boolean(status);
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        overflow: 'hidden',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: 'var(--space-md) var(--space-xl)',
-          borderBottom: '1px solid var(--border)',
-          flexShrink: 0,
-        }}
-      >
-        <h2
-          style={{
-            fontFamily: '"Inter", sans-serif',
-            fontSize: '16px',
-            fontWeight: 600,
-            color: 'var(--text-primary)',
-            margin: 0,
-          }}
-        >
-          My Models
-        </h2>
-      </div>
-
-      <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-xl)' }}>
-        {downloadedModels.map((model) => (
-          <div
-            key={model.id}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: 'var(--space-md) var(--space-lg)',
-              backgroundColor: 'var(--bg-secondary)',
-              border: '1px solid var(--border)',
-              borderRadius: '6px',
-              marginBottom: 'var(--space-sm)',
-            }}
-          >
-            <div>
-              <div style={{ fontFamily: '"Inter", sans-serif', fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                {model.name}
-              </div>
-              <div style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                {model.pipeline_tag} · {(model.sizeBytes / 1024 ** 3).toFixed(1)} GB · Last used: {model.lastUsed}
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
-              <Button
-                variant="secondary"
-                style={{ height: '30px', fontSize: '12px' }}
-                onClick={() => navigateToModel(model.id)}
-              >
-                Run
-              </Button>
-              <Button
-                variant="danger"
-                style={{ height: '30px', fontSize: '12px' }}
-                onClick={() => void handleDeleteModel(model.id)}
-                disabled={deletingModelId === model.id}
-              >
-                Delete
-              </Button>
-            </div>
+    <div className="hb-library">
+      <div className="hb-library-content">
+        <header>
+          <div>
+            <h1>Model library</h1>
+            <p>Local downloads and trained models across projects. Pins belong to this project.</p>
           </div>
-        ))}
+          <div className="hb-library-actions">
+            {isTauri() && (
+              <button disabled={busy} onClick={() => void refresh()}>
+                <RefreshCw />
+                Refresh
+              </button>
+            )}
+            <button className="hb-library-cta" onClick={() => openStudio('browse')}>
+              <Search />
+              Browse models
+            </button>
+          </div>
+        </header>
+        <div role="status">{status}</div>
+        {error && <p role="alert">{error}</p>}
+        {!isTauri() && (
+          <p className="hb-library-note">Open the desktop app to see model files and disk usage.</p>
+        )}
+        {report && (
+          <>
+            <div className="hb-library-stats">
+              <div>
+                <HardDrive />
+                <span>
+                  Combined size
+                  <strong>{formatBytes(report.cacheBytes + report.labBytes - report.linkedBytes)}</strong>
+                </span>
+              </div>
+              <div>
+                <Database />
+                <span>
+                  Cached weights<strong>{formatBytes(report.cacheBytes)}</strong>
+                </span>
+              </div>
+              <div>
+                <Layers />
+                <span>
+                  Lab runs<strong>{formatBytes(report.labBytes)}</strong>
+                </span>
+              </div>
+            </div>
+            <StoragePanel
+              report={report}
+              verified={verified}
+              busy={busy || running}
+              verify={() => void refresh(true)}
+              error={setError}
+            />
+          </>
+        )}
+        <div className="hb-library-tools">
+          <div className="hb-library-tabs" role="group" aria-label="Show models">
+            {filters.map((f) => (
+              <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                {f} <span>{f === 'All' ? entries.length : entries.filter((r) => r.kind === f).length}</span>
+              </button>
+            ))}
+          </div>
+          <div className="hb-library-actions">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search library"
+              placeholder="Find a model or run"
+            />
+            <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort library">
+              <option value="latest">Newest</option>
+              <option value="size">Largest</option>
+              <option value="name">Name</option>
+            </select>
+          </div>
+        </div>
+        {!shown.length && !busy && (
+          <div className="hb-library-empty">
+            <PackageOpen />
+            <h2>
+              {query
+                ? 'No matches'
+                : filter === 'Pinned'
+                  ? 'No winners pinned yet'
+                  : filter === 'Trained'
+                    ? 'No trained models yet'
+                    : 'No downloads yet'}
+            </h2>
+            {query ? (
+              <button onClick={() => setQuery('')}>Clear search</button>
+            ) : filter === 'Pinned' ? (
+              <button onClick={() => openStudio('arena')}>
+                Compare in Arena
+                <ArrowUpRight />
+              </button>
+            ) : (
+              <button onClick={() => openStudio('lab')}>
+                Start training
+                <ArrowUpRight />
+              </button>
+            )}
+          </div>
+        )}
+        <ul>
+          {shown
+            .slice(0, limit)
+            .map(({ key, name, detail, kind, path, bytes, date, cache, winner, preset, missing }) => {
+              const protectedRun = Boolean(cache?.dependencies.length);
+              return (
+                <li key={key}>
+                  <div className="hb-library-row">
+                    <div className="hb-library-icon">{cache ? <Box /> : winner ? <Pin /> : <Layers />}</div>
+                    <div className="hb-library-name">
+                      <h2>{name}</h2>
+                      <p>{detail}</p>
+                      {missing && <p role="alert">Missing model or checkpoint files</p>}
+                      {protectedRun && (
+                        <p>Used by {cache?.dependencies.length} Lab run(s) · weights protected</p>
+                      )}
+                    </div>
+                    <div className="hb-library-size">
+                      <strong>{bytes === undefined ? 'Pin' : formatBytes(bytes)}</strong>
+                      <p>{date > 0 ? new Date(date).toLocaleDateString() : kind}</p>
+                    </div>
+                    <div className="hb-library-actions">
+                      {cache && <button onClick={() => navigateToModel(cache.id)}>Workspace</button>}
+                      {preset && !missing && (
+                        <>
+                          <button onClick={() => openStudio('arena', preset)}>Compare</button>
+                          <button
+                            className="hb-library-open"
+                            onClick={() => openStudio('playground', preset)}
+                          >
+                            <CirclePlay />
+                            Try
+                          </button>
+                        </>
+                      )}
+                      {path && (
+                        <button
+                          title="Reveal folder"
+                          aria-label={'Reveal ' + name}
+                          onClick={() => void revealItemInDir(path).catch((e) => setError(String(e)))}
+                        >
+                          <FolderOpen />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <details>
+                    <summary>
+                      {winner ? 'Saved settings' : cache ? 'Storage & actions' : 'Checkpoint & actions'}
+                    </summary>
+                    <div className="hb-library-info">
+                      {path && <code>{path}</code>}
+                      {winner && <pre>{JSON.stringify(winner.preset, null, 2)}</pre>}
+                      <div className="hb-library-actions">
+                        {preset && !missing && (
+                          <>
+                            {cache && !cache.gguf && (
+                              <button onClick={() => openStudio('lab', preset)}>Fine-tune</button>
+                            )}
+                            {preset.task === 'text-generation' && (
+                              <button onClick={() => openStudio('deploy', preset)}>Deploy</button>
+                            )}
+                          </>
+                        )}
+                        {winner && (
+                          <button
+                            onClick={() => {
+                              try {
+                                setWinners(unpinWinner(winner.id));
+                              } catch (e) {
+                                setError(String(e));
+                              }
+                            }}
+                          >
+                            <PinOff />
+                            Unpin
+                          </button>
+                        )}
+                        {cache && (
+                          <button
+                            className="hb-library-remove"
+                            disabled={running || busy || protectedRun}
+                            onClick={() => void remove(cache)}
+                          >
+                            <Trash2 />
+                            Remove cached weights
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
+        </ul>
+        {limit < shown.length && (
+          <button onClick={() => setLimit((n) => n + 40)}>
+            Show more · {shown.length - limit} remaining
+          </button>
+        )}
       </div>
     </div>
   );

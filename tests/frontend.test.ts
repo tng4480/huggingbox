@@ -72,3 +72,15 @@ test('CLI generation and repair route without API keys and redact stored secrets
   assert.equal(calls.length,2);for(const call of calls){assert.equal(call.cmd,'generate_code_with_cli');assert.equal(call.args.provider,provider);assert(!call.args.prompt.includes('secret-hf'));assert(!('apiKey' in call.args));}
  }
 });
+
+test('preparing a model needs no inference and creates no fake history entry',async()=>{
+  reset();
+  const before=useAppStore.getState().runHistory;
+  await api.runCode({...options('prepare-only'),prepareOnly:true});
+  assert.ok(calls.some(c=>c.cmd==='probe_model_dependencies'));
+  assert.ok(!calls.some(c=>c.cmd==='run_python_code'));
+  const end=useAppStore.getState();
+  assert.equal(end.activeJobId,null);
+  assert.equal(end.executionState,'completed');
+  assert.deepEqual(end.runHistory,before);
+});

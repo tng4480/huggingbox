@@ -3,11 +3,12 @@ import argparse
 import hashlib
 import json
 import math
-import os
 from pathlib import Path
 import random
-import sys
 import time
+from tempfile import TemporaryDirectory
+
+from .training import check_test_rows, full_validation, optimize, split_metadata, summary, torch_device, verify_inputs
 
 
 def save(path, value):
@@ -74,14 +75,30 @@ def render(tokenizer, messages, answer=False):
 
 
 def parameters(config):
-    for key, low, high in [('steps',1,10000),('max_length',32,2048),('rank',1,64),('layers',1,32),('seed',0,2147483647),('max_tokens',1,256)]:
-        value=config.get(key, {'steps':100,'max_length':256,'rank':8,'layers':4,'seed':42,'max_tokens':64}[key])
-        if isinstance(value,bool) or not isinstance(value,int) or not low<=value<=high: raise ValueError(f'{key} must be between {low} and {high}')
-        config[key]=value
-    rate=config.get('learning_rate',1e-4)
-    if not isinstance(rate,(int,float)) or not math.isfinite(rate) or not 1e-7<=rate<=0.01: raise ValueError('Learning rate must be between 0.0000001 and 0.01')
-    config['learning_rate']=rate
-    if config.get('backend') not in ('mlx','torch'): raise ValueError('Select MLX or PyTorch')
+    ranges = {
+        'steps': (100, 1, 10000),
+        'max_length': (256, 32, 2048),
+        'rank': (8, 1, 64),
+        'layers': (4, 1, 32),
+        'seed': (42, 0, 2147483647),
+        'split_seed': (42, 0, 2147483647),
+        'max_tokens': (64, 1, 256),
+        'batch_size': (1, 1, 32),
+        'eval_every': (10, 1, 10000),
+        'validation_limit': (64, 1, 10000),
+    }
+    for key, (default, low, high) in ranges.items():
+        value = config.setdefault(key, default)
+        if type(value) is not int or not low <= value <= high:
+            raise ValueError(f'{key} must be between {low} and {high}')
+    if config.setdefault('device', 'auto') not in ('auto', 'cpu', 'mps'):
+        raise ValueError('Choose Auto, CPU or MPS.')
+    rate = config.get('learning_rate', 1e-4)
+    if not isinstance(rate, (int, float)) or not math.isfinite(rate) or not 1e-7 <= rate <= 0.01:
+        raise ValueError('Learning rate must be between 0.0000001 and 0.01')
+    config['learning_rate'] = rate
+    if config.get('backend') not in ('mlx', 'torch'):
+        raise ValueError('Select MLX or PyTorch')
     return config
 
 
@@ -114,128 +131,313 @@ def checkpoint(source, backend):
 
 def train_mlx(config, root, splits):
     from mlx_lm.lora import CONFIG_DEFAULTS, train_model
-    from mlx_lm.tuner.datasets import load_dataset
+    from mlx_lm.tuner.datasets import CacheDataset, load_dataset
+    from mlx_lm.tuner.trainer import evaluate as score_model
+    import numpy as np
     from mlx_lm.tuner.callbacks import TrainingCallback
     from mlx_lm import load
     import types
+
+    np.random.seed(config['seed'])
     model, tokenizer = load(config['model_path'])
-    check_lengths(tokenizer,splits,config['max_length'])
-    num_layers=min(config['layers'],len(model.layers))
+    check_lengths(tokenizer, splits, config['max_length'])
+    num_layers = min(config['layers'], len(model.layers))
 
     class Progress(TrainingCallback):
-        def on_train_loss_report(self, info): emit('metric', **info)
-        def on_val_loss_report(self, info): emit('validation', **info)
-    args=dict(CONFIG_DEFAULTS)
-    args.update(model=config['model_path'],data=str(root/'data'),train=True,iters=config['steps'],batch_size=1,num_layers=num_layers,max_seq_length=config['max_length'],learning_rate=config['learning_rate'],seed=config['seed'],adapter_path=str(root/'adapter'),steps_per_report=1,steps_per_eval=max(1,min(10,config['steps'])),val_batches=-1,save_every=max(1,min(10,config['steps'])),mask_prompt=True,grad_checkpoint=True,lora_parameters={'rank':config['rank'],'scale':float(config['rank']*2),'dropout':0.0},report_to=None)
-    if config.get('resume_path'): args['resume_adapter_file']=str(checkpoint(config['resume_path'],'mlx'))
-    args=types.SimpleNamespace(**args)
-    train_set,valid_set,_=load_dataset(args,tokenizer)
-    train_model(args,model,train_set,valid_set,training_callback=Progress())
+        def on_train_loss_report(self, info):
+            emit('metric', **info)
+
+        def on_val_loss_report(self, info):
+            emit('validation', **info)
+
+    args = dict(CONFIG_DEFAULTS)
+    args.update(
+        model=config['model_path'],
+        data=str(root / 'data'),
+        train=True,
+        iters=config['steps'],
+        batch_size=1,
+        num_layers=num_layers,
+        max_seq_length=config['max_length'],
+        learning_rate=config['learning_rate'],
+        seed=config['seed'],
+        adapter_path=str(root / 'adapter'),
+        steps_per_report=1,
+        steps_per_eval=max(1, min(config['eval_every'], config['steps'])),
+        val_batches=-1,
+        save_every=max(config['eval_every'], math.ceil(config['steps'] / 4)),
+        mask_prompt=True,
+        grad_checkpoint=True,
+        lora_parameters={'rank': config['rank'], 'scale': float(config['rank'] * 2), 'dropout': 0.0},
+        report_to=None,
+    )
+    if config.get('resume_path'):
+        args['resume_adapter_file'] = str(checkpoint(config['resume_path'], 'mlx'))
+    args = types.SimpleNamespace(**args)
+    fresh = not (root / 'adapter').exists()
+    # Keep only the test set on disk. MLX requires train and valid files at launch.
+    with TemporaryDirectory(dir=root) as directory:
+        for name in ('train', 'valid'):
+            write_rows(Path(directory) / (name + '.jsonl'), splits[name])
+        args.data = directory
+        train_set, valid_set, _ = load_dataset(args, tokenizer)
+        train_model(args, model, train_set, valid_set, training_callback=Progress())
+    # MLX reports validation immediately *before* its last step. Measure the exported weights.
+    score = score_model(
+        model, CacheDataset(valid_set), batch_size=1, num_batches=-1, max_seq_length=config['max_length']
+    )
+    if not math.isfinite(score):
+        raise ValueError('Non-finite validation loss. Lower the learning rate.')
+    emit('validation', iteration=config['steps'], val_loss=score, examples=len(splits['valid']))
+    # Only the current job's generated recovery copies can be redundant.
+    if fresh and (root / 'adapter/adapters.safetensors').is_file():
+        for i in range(args.save_every, config['steps'] + 1, args.save_every):
+            (root / 'adapter' / f'{i:07d}_adapters.safetensors').unlink(missing_ok=True)
+    return {'full_val_loss': score, 'completed_steps': config['steps'], 'device': 'mlx'}
 
 
-def torch_model(path):
+def write_rows(path, rows):
+    with path.open('w', encoding='utf-8') as stream:
+        for row in rows:
+            stream.write(json.dumps(row, ensure_ascii=False) + '\n')
+
+
+def torch_model(path, device='auto', *, training=False):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
-    tokenizer=AutoTokenizer.from_pretrained(path,local_files_only=True,trust_remote_code=False)
-    model=AutoModelForCausalLM.from_pretrained(path,local_files_only=True,trust_remote_code=False,torch_dtype=torch.float32,attn_implementation='eager')
-    device='cuda' if torch.cuda.is_available() else 'cpu'
-    return model.to(device),tokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True, trust_remote_code=False)
+    target = torch_device(device)
+    # Let Transformers choose its supported optimized attention path for training.
+    # Inspection still needs the explicit attention implementation.
+    options = {} if training else {'attn_implementation': 'eager'}
+    model = AutoModelForCausalLM.from_pretrained(
+        path, local_files_only=True, trust_remote_code=False, dtype=torch.float32, **options
+    )
+    return model.to(target), tokenizer
 
 
-def train_torch(config,root,splits):
+def train_torch(config, root, splits):
     import torch
     from peft import LoraConfig, get_peft_model, PeftModel
+
     torch.manual_seed(config['seed'])
-    model, tokenizer=torch_model(config['model_path'])
-    check_lengths(tokenizer,splits,config['max_length'])
-    if config.get('resume_path'):
-        checkpoint(config['resume_path'],'torch')
-        model=PeftModel.from_pretrained(model,str(Path(config['resume_path'])/'adapter'),is_trainable=True)
+    model, tokenizer = torch_model(config['model_path'], config['device'], training=True)
+    from array import array
+
+    encoded = {}
+    for split, rows in splits.items():
+        for i, row in enumerate(rows):
+            messages = row['messages']
+            prefix = tokenizer.encode(render(tokenizer, messages[:-1]), add_special_tokens=False)
+            ids = tokenizer.encode(render(tokenizer, messages, True), add_special_tokens=False)
+            if len(ids) > config['max_length']:
+                raise ValueError(
+                    f'{split} example {i+1} has {len(ids)} tokens. Raise the sequence limit or shorten it; nothing was silently truncated.'
+                )
+            if ids[: len(prefix)] != prefix:
+                raise ValueError('This chat template does not support safe response masking.')
+            if not prefix or len(ids) <= len(prefix):
+                raise ValueError('Example has no answer tokens.')
+            if split != 'test':
+                encoded[id(row)] = (array('I', ids), len(prefix))
+
+    if (
+        config.get('resume_path')
+        and not (Path(config['resume_path']) / 'training-state' / 'last.safetensors').is_file()
+    ):
+        model = PeftModel.from_pretrained(
+            model, str(Path(config['resume_path']) / 'adapter'), is_trainable=True
+        )
     else:
-        model=get_peft_model(model,LoraConfig(r=config['rank'],lora_alpha=config['rank']*2,target_modules='all-linear',task_type='CAUSAL_LM'))
-    model.config.use_cache=False
-    optimizer=torch.optim.AdamW((p for p in model.parameters() if p.requires_grad),lr=config['learning_rate'])
-    def loss(row):
-        messages=row['messages']; prompt=render(tokenizer,messages[:-1]); full=render(tokenizer,messages,True)
-        prefix=tokenizer.encode(prompt,add_special_tokens=False); ids=tokenizer.encode(full,add_special_tokens=False)
-        if ids[:len(prefix)]!=prefix: raise ValueError('This chat template does not support safe response masking.')
-        inputs=torch.tensor([ids],device=model.device);labels=inputs.clone();labels[:,:len(prefix)]=-100
-        if (labels!=-100).sum()==0:raise ValueError('Example has no answer tokens.')
-        return model(input_ids=inputs,labels=labels).loss
-    randomizer=random.Random(config['seed']); rows=list(splits['train']); randomizer.shuffle(rows)
-    for step in range(config['steps']):
-        model.train(); value=loss(rows[step%len(rows)])
-        if not torch.isfinite(value):raise ValueError('Training produced non-finite loss. Lower the learning rate.')
-        value.backward();torch.nn.utils.clip_grad_norm_(model.parameters(),1.0);optimizer.step();optimizer.zero_grad()
-        emit('metric',iteration=step+1,train_loss=float(value.detach()))
-        if (step+1)%10==0 or step+1==config['steps']:
-            model.eval()
-            with torch.no_grad(): validation=sum(float(loss(row)) for row in splits['valid'])/len(splits['valid'])
-            emit('validation',iteration=step+1,val_loss=validation)
-            model.save_pretrained(root/'adapter',safe_serialization=True)
-    tokenizer.save_pretrained(root/'adapter')
+        model = get_peft_model(
+            model,
+            LoraConfig(
+                r=config['rank'],
+                lora_alpha=config['rank'] * 2,
+                target_modules='all-linear',
+                task_type='CAUSAL_LM',
+            ),
+        )
+    model.config.use_cache = False
+
+    def loss(batch):
+        rows = [encoded[id(row)] for row in batch]
+        width = max(len(ids) for ids, _ in rows)
+        padded = []
+        labels = []
+        masks = []
+        count = 0
+        for ids, prefix in rows:
+            extra = width - len(ids)
+            padded.append(ids.tolist() + [tokenizer.pad_token_id or 0] * extra)
+            masks.append([1] * len(ids) + [0] * extra)
+            labels.append([-100] * prefix + ids[prefix:].tolist() + [-100] * extra)
+            count += len(ids) - prefix
+        output = model(
+            input_ids=torch.tensor(padded, device=model.device),
+            attention_mask=torch.tensor(masks, device=model.device),
+            labels=torch.tensor(labels, device=model.device),
+        )
+        return output.loss, count
+
+    def save_adapter():
+        model.save_pretrained(root / 'adapter', safe_serialization=True, save_embedding_layers=False)
+
+    stats = optimize(model, config, splits, loss, save_adapter, emit, state_dir=root / 'training-state')
+    # Evaluation and export reuse the verified base tokenizer; adapters change no vocabulary.
+    if stats['selection_count'] < len(splits['valid']):
+        from peft import set_peft_model_state_dict
+        from safetensors.torch import load_file
+
+        weights = load_file(str(root / 'adapter' / 'adapter_model.safetensors'))
+        set_peft_model_state_dict(model, weights)
+    full_validation(model, config, splits, loss, stats, emit)
+    return stats
 
 
-def train(config,root):
-    config=parameters(config)
-    splits=dataset(config['dataset'],config['seed'])
-    emit('phase',message='Verifying model identity and dataset')
-    model_id=identity(config['model_path'])
-    config['model_path']=model_id['path']
+def train(config, root):
+    config = parameters(config)
+    splits = dataset(config['dataset'], config['split_seed'])
+    provenance = split_metadata(splits, config['split_seed'])
+    continuation = None
+    emit('phase', message='Verifying model identity and dataset')
+    model_id = identity(config['model_path'])
+    dataset_id = verify_inputs(config, model_id, provenance)
+    config['model_path'] = model_id['path']
     if config.get('resume_path'):
-        previous=json.loads((Path(config['resume_path'])/'manifest.json').read_text())
-        if previous['model']['sha256']!=model_id['sha256'] or previous['backend']!=config['backend']:raise ValueError('Adapter belongs to a different base model or backend.')
-        if any(previous['settings'].get(k)!=config[k] for k in ('rank','layers')):raise ValueError('Use the original adapter rank and layer count when continuing.')
-        checkpoint(config['resume_path'],config['backend'])
-        if previous['dataset_sha256']!=hashlib.sha256(config['dataset'].encode()).hexdigest() or previous['seed']!=config['seed']:raise ValueError('Continue training with the original dataset and seed to preserve held-out splits.')
-    data=root/'data';data.mkdir(exist_ok=True)
-    for split,rows in splits.items(): (data/(split+'.jsonl')).write_text(''.join(json.dumps(row)+'\n' for row in rows),encoding='utf-8')
-    manifest={'schema':1,'model':model_id,'backend':config['backend'],'seed':config['seed'],'dataset_sha256':hashlib.sha256(config['dataset'].encode()).hexdigest(),'split_counts':{k:len(v) for k,v in splits.items()},'settings':{k:v for k,v in config.items() if k!='dataset'},'status':'training','continuation':'Adapter weights only; optimizer restarts.' if config.get('resume_path') else None}
-    save(root/'manifest.json',manifest)
-    emit('phase',message='Training adapter; original model stays unchanged')
-    (train_mlx if config['backend']=='mlx' else train_torch)(config,root,splits)
-    manifest['status']='trained';save(root/'manifest.json',manifest)
-    return {'adapter_path':str(root/'adapter'),'manifest':manifest,'message':'Adapter saved. Run held-out evaluation before judging improvement.'}
+        previous = json.loads((Path(config['resume_path']) / 'manifest.json').read_text())
+        if previous['model']['sha256'] != model_id['sha256'] or previous['backend'] != config['backend']:
+            raise ValueError('Adapter belongs to a different base model or backend.')
+        if any(previous['settings'].get(k) != config[k] for k in ('rank', 'layers')):
+            raise ValueError('Use the original adapter rank and layer count when continuing.')
+        if previous['dataset_sha256'] != dataset_id or previous['seed'] != config['seed']:
+            raise ValueError(
+                'Continue training with the original dataset and seed to preserve held-out splits.'
+            )
+        if (
+            previous.get('split_seed', previous['seed']) != config['split_seed']
+            or previous.get('split_id', provenance['split_id']) != provenance['split_id']
+        ):
+            raise ValueError('Choose the original split seed to preserve the held-out examples.')
+        continuation = 'Adapter weights only; optimizer restarts.'
+        if (
+            config['backend'] == 'torch'
+            and (Path(config['resume_path']) / 'training-state' / 'last.safetensors').is_file()
+        ):
+            if previous.get('device') != torch_device(config['device']) or any(
+                previous['settings'].get(k) != config[k]
+                for k in ('batch_size', 'learning_rate', 'max_length')
+            ):
+                raise ValueError(
+                    'Restore the same device, batch size, learning rate and token limit to resume the optimizer.'
+                )
+            continuation = 'Restored last adapter weights, optimizer, random state and data position.'
+        else:
+            checkpoint(config['resume_path'], config['backend'])
+    data = root / 'data'
+    data.mkdir(exist_ok=True)
+    write_rows(data / 'test.jsonl', splits['test'])
+    manifest = {
+        'schema': 2,
+        'task': 'text-generation',
+        'model': model_id,
+        'backend': config['backend'],
+        'seed': config['seed'],
+        'dataset_sha256': dataset_id,
+        **provenance,
+        'settings': {k: v for k, v in config.items() if k != 'dataset'},
+        'status': 'training',
+        'continuation': continuation,
+    }
+    if config['backend'] == 'torch':
+        manifest['device'] = torch_device(config['device'])
+    save(root / 'manifest.json', manifest)
+    emit('phase', message='Training adapter; original model stays unchanged')
+    stats = (train_mlx if config['backend'] == 'mlx' else train_torch)(config, root, splits)
+    manifest.update(stats or {})
+    manifest['status'] = 'trained'
+    save(root / 'manifest.json', manifest)
+    return {
+        **summary(manifest),
+        'adapter_path': str(root / 'adapter'),
+        'manifest': manifest,
+        'message': 'Adapter saved. Run held-out evaluation before judging improvement.',
+    }
 
 
-def evaluate(config,root):
+def evaluate(config, root):
     import gc
-    source=Path(config['run_path']).resolve(strict=True)
-    manifest=json.loads((source/'manifest.json').read_text())
-    if manifest['status']!='trained': raise ValueError('Choose a completed training run.')
-    model_path=manifest['model']['path']
-    if identity(model_path)['sha256']!=manifest['model']['sha256']:raise ValueError('Base weights changed since training.')
-    rows=[json.loads(line) for line in (source/'data/test.jsonl').read_text().splitlines()]
-    max_tokens=int(config.get('max_tokens',64))
-    if not 1<=max_tokens<=256:raise ValueError('Evaluation output must be 1–256 tokens.')
-    results=[{'prompt':r['messages'][:-1],'expected':r['messages'][-1]['content']} for r in rows]
-    for variant in ('base','adapter'):
-        emit('phase',message=f'Evaluating {variant} on {len(rows)} held-out examples')
-        if manifest['backend']=='mlx':
-            from mlx_lm import load,generate
+
+    source = Path(config['run_path']).resolve(strict=True)
+    manifest = json.loads((source / 'manifest.json').read_text())
+    if manifest['status'] != 'trained':
+        raise ValueError('Choose a completed training run.')
+    model_path = manifest['model']['path']
+    if identity(model_path)['sha256'] != manifest['model']['sha256']:
+        raise ValueError('Base weights changed since training.')
+    rows = [json.loads(line) for line in (source / 'data/test.jsonl').read_text().splitlines()]
+    check_test_rows(rows, manifest)
+    max_tokens = int(config.get('max_tokens', 64))
+    if not 1 <= max_tokens <= 256:
+        raise ValueError('Evaluation output must be 1–256 tokens.')
+    results = [{'prompt': r['messages'][:-1], 'expected': r['messages'][-1]['content']} for r in rows]
+    for variant in ('base', 'adapter'):
+        emit('phase', message=f'Evaluating {variant} on {len(rows)} held-out examples')
+        if manifest['backend'] == 'mlx':
+            from mlx_lm import load, generate
             from mlx_lm.sample_utils import make_sampler
-            model,tokenizer=load(model_path,adapter_path=str(source/'adapter') if variant=='adapter' else None)
+
+            model, tokenizer = load(
+                model_path, adapter_path=str(source / 'adapter') if variant == 'adapter' else None
+            )
         else:
             import torch
-            model,tokenizer=torch_model(model_path)
-            if variant=='adapter':
-                from peft import PeftModel
-                model=PeftModel.from_pretrained(model,str(source/'adapter'))
-            model.eval()
-        for index,row in enumerate(rows):
-            prompt=render(tokenizer,row['messages'][:-1]);started=time.perf_counter()
-            if manifest['backend']=='mlx': output=generate(model,tokenizer,prompt=prompt,max_tokens=max_tokens,sampler=make_sampler(temp=0),verbose=False)
+
+            if variant == 'base':
+                model, tokenizer = torch_model(
+                    model_path, config.get('device', manifest['settings'].get('device', 'auto'))
+                )
             else:
-                inputs=tokenizer(prompt,return_tensors='pt',add_special_tokens=False).to(model.device)
-                with torch.no_grad(): tokens=model.generate(**inputs,max_new_tokens=max_tokens,do_sample=False,pad_token_id=tokenizer.eos_token_id)
-                output=tokenizer.decode(tokens[0,inputs.input_ids.shape[1]:],skip_special_tokens=True)
-            results[index][variant]={'text':output,'exact_match':output.strip()==row['messages'][-1]['content'].strip(),'seconds':time.perf_counter()-started}
-            emit('evaluation',variant=variant,done=index+1,total=len(rows))
-        del model;gc.collect()
-        if manifest['backend']=='mlx':
+                from peft import PeftModel
+
+                model = PeftModel.from_pretrained(model, str(source / 'adapter'))
+            model.eval()
+        for index, row in enumerate(rows):
+            prompt = render(tokenizer, row['messages'][:-1])
+            started = time.perf_counter()
+            if manifest['backend'] == 'mlx':
+                output = generate(
+                    model,
+                    tokenizer,
+                    prompt=prompt,
+                    max_tokens=max_tokens,
+                    sampler=make_sampler(temp=0),
+                    verbose=False,
+                )
+            else:
+                inputs = tokenizer(prompt, return_tensors='pt', add_special_tokens=False).to(model.device)
+                with torch.no_grad():
+                    tokens = model.generate(
+                        **inputs,
+                        max_new_tokens=max_tokens,
+                        do_sample=False,
+                        pad_token_id=tokenizer.eos_token_id,
+                    )
+                output = tokenizer.decode(tokens[0, inputs.input_ids.shape[1] :], skip_special_tokens=True)
+            results[index][variant] = {
+                'text': output,
+                'exact_match': output.strip() == row['messages'][-1]['content'].strip(),
+                'seconds': time.perf_counter() - started,
+            }
+            emit('evaluation', variant=variant, done=index + 1, total=len(rows))
+        if manifest['backend'] == 'mlx':
+            del model
+            gc.collect()
             import mlx.core as mx
+
             mx.clear_cache()
-    return {'training_run':str(source),'rows':results,'scores':{v:sum(r[v]['exact_match'] for r in results)/len(results) for v in ('base','adapter')},'metric':'Exact match after trimming whitespace; not a general quality score.','max_tokens':max_tokens}
+    return {**summary(manifest),'training_run':str(source),'rows':results,'scores':{v:sum(r[v]['exact_match'] for r in results)/len(results) for v in ('base','adapter')},'metric':'Exact match after trimming whitespace; not a general quality score.','max_tokens':max_tokens}
 
 
 def inspect(config,root):
@@ -291,12 +493,18 @@ def inspect(config,root):
     return {'prompt':prompt,'tokens':[tokenizer.decode([int(t)]) for t in input_ids.flatten()],'views':views,'lens_path':lens_path,'calibration_count':lens.n_prompts if lens_path else None,'model':model_id,'meaning':'Vocabulary associations, not thoughts, probabilities or causal explanations. Ordinary and Jacobian lenses use the same selected positions/layers.' + (' The base-model lens is transferred to the adapted model for comparison; its validity after fine-tuning is unverified.' if adapter_run and lens_path else '')}
 
 
-
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('config');args=parser.parse_args()
     path=Path(args.config).resolve();config=json.loads(path.read_text());root=path.parent
     try:
         action=config['action']
+        if action=='train' and 'dataset' not in config:
+            import gzip
+            with gzip.open(root/'dataset.jsonl.gz','rb') as stream:
+                data=stream.read(8_000_001)
+                if len(data)>8_000_000:
+                    raise ValueError('Dataset exceeds 8 MB.')
+                config['dataset']=data.decode('utf-8')
         task=config.get('task','text-generation')
         if task not in ('text-generation','text-classification','image-classification'):raise ValueError('Training is not implemented for this task.')
         if action=='evaluate':
@@ -306,18 +514,20 @@ def main():
         if task!='text-generation':
             from . import classification
             if action=='validate':
-                splits,labels=classification.split_dataset(config['dataset'],task,int(config.get('seed',42)))
+                splits,labels=classification.split_dataset(config['dataset'],task,config.get('split_seed',42))
                 result={'counts':{k:len(v) for k,v in splits.items()},'preview':splits['train'][:3],'message':'Stratified split with every class represented. Labels: '+', '.join(labels)}
             elif action=='train':result=classification.train(config,root)
             elif action=='evaluate':result=classification.evaluate(config,root)
             else:raise ValueError('Unsupported classification action')
         elif action=='validate':
-            splits=dataset(config['dataset'],int(config.get('seed',42)))
+            splits=dataset(config['dataset'],config.get('split_seed',42))
             result={'counts':{k:len(v) for k,v in splits.items()},'preview':splits['train'][:3],'message':'Response-only training; test examples remain excluded from training and validation.'}
         elif action=='train':result=train(config,root)
         elif action=='evaluate':result=evaluate(config,root)
         elif action in ('inspect','fit_lens'):result=inspect(config,root)
         else:raise ValueError('Unsupported Lab action')
+        if action=='validate':
+            result.update(split_metadata(splits,config.get('split_seed',42)))
         save(root/'result.json',result);emit('complete',message='Results saved to result.json')
     except Exception as error:
         save(root/'error.json',{'message':str(error)});emit('error',message=str(error));raise

@@ -1,0 +1,182 @@
+.pref-view {
+  flex: 1;
+  overflow: auto;
+  padding: 28px clamp(16px, 4vw, 64px);
+  font:
+    14px/1.55 Inter,
+    sans-serif;
+  color: var(--text-primary);
+}
+.pref-view > header,
+.pref-view > p,
+.pref-grid {
+  max-width: 1220px;
+  margin: 0 auto 20px;
+}
+.pref-view > header,
+.pref-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pref-view > header {
+  justify-content: space-between;
+}
+.pref-view small {
+  color: var(--accent-primary);
+  font:
+    500 12px 'JetBrains Mono',
+    monospace;
+  letter-spacing: 0.075em;
+}
+.pref-view h1 {
+  font-size: 28px;
+  line-height: 1.25;
+  margin: 4px 0;
+  font-weight: 600;
+}
+.pref-view h2 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0 auto 0 0;
+}
+.pref-view h3 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.pref-view p,
+.pref-view label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.pref-view p[role='alert'] {
+  color: var(--error);
+}
+.pref-view .pref-grid {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  align-items: start;
+}
+.pref-grid form,
+.pref-grid aside {
+  min-width: 0;
+  padding: 20px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.pref-grid fieldset,
+.pref-grid aside {
+  min-inline-size: 0;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pref-grid fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.pref-grid select,
+.pref-grid textarea,
+.pref-grid input,
+.pref-view button {
+  font-size: 13px;
+  line-height: 1.45;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 9px 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.pref-grid textarea,
+.pref-grid pre {
+  font:
+    12px/1.55 'JetBrains Mono',
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pref-grid textarea {
+  min-height: 168px;
+  resize: vertical;
+}
+.pref-grid pre {
+  max-height: 260px;
+  overflow: auto;
+}
+.pref-grid progress {
+  width: 100%;
+  accent-color: var(--accent-primary);
+}
+.pref-grid label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.pref-line input {
+  flex: 1 1 180px;
+}
+.pref-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pref-grid summary {
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 13px;
+  padding: 6px 0;
+}
+.pref-grid details[open] > * + * {
+  margin-top: 12px;
+}
+.pref-view button {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 500;
+  cursor: pointer;
+}
+.pref-view button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pref-view button:enabled:hover {
+  border-color: var(--accent-primary);
+}
+.pref-view button.pref-main {
+  background: var(--accent-primary);
+  color: var(--bg-primary);
+  border-color: var(--accent-primary);
+  font-weight: 600;
+}
+.pref-view :focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+.pref-view svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.5;
+}
+.pref-view .pref-empty {
+  padding: 20px 0;
+  display: grid;
+  gap: 12px;
+}
+.pref-empty svg {
+  color: var(--accent-primary);
+  width: 24px;
+  height: 24px;
+}
+@media (max-width: 980px) {
+  .pref-view .pref-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

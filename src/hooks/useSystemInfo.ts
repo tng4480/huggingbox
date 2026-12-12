@@ -8,6 +8,7 @@ let pythonProbeStarted = false;
 interface RawSystemInfo {
   total_ram: number;
   available_ram: number;
+  used_ram: number;
   gpu_name: string | null;
   gpu_vram: number | null;
   os_name: string;
@@ -23,6 +24,7 @@ export function useSystemInfo() {
   const setSystemInfo = useAppStore((s) => s.setSystemInfo);
 
   useEffect(() => {
+    if (!('__TAURI_INTERNALS__' in window)) return;
     if (!pythonProbeStarted) {
       pythonProbeStarted = true;
       invoke<PythonBootstrapInfo>('bootstrap_python_environment')
@@ -34,25 +36,24 @@ export function useSystemInfo() {
         });
     }
 
+    let pending = false;
     async function load() {
+      if (document.hidden || pending) return;
+      pending = true;
       try {
         const raw = await invoke<RawSystemInfo>('get_system_info');
         setSystemInfo({
           totalRam: raw.total_ram,
           availableRam: raw.available_ram,
+          usedRam: raw.used_ram,
           gpuName: raw.gpu_name,
           gpuVram: raw.gpu_vram,
           os: raw.os_name,
         });
       } catch {
-        // Running in browser dev mode without Tauri — use mock data
-        setSystemInfo({
-          totalRam: 16 * 1024 ** 3,
-          availableRam: 8 * 1024 ** 3,
-          gpuName: null,
-          gpuVram: null,
-          os: 'Windows',
-        });
+        // Preserve the last measurement on transient native failures.
+      } finally {
+        pending = false;
       }
     }
 
@@ -61,6 +62,7 @@ export function useSystemInfo() {
     }
 
     systemInfoPollingStarted = true;
+    document.addEventListener("visibilitychange", load);
     void load();
     const id = window.setInterval(() => {
       void load();
@@ -68,6 +70,7 @@ export function useSystemInfo() {
 
     return () => {
       window.clearInterval(id);
+      document.removeEventListener("visibilitychange", load);
       systemInfoPollingStarted = false;
     };
   }, [setSystemInfo]);

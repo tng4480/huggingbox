@@ -1,145 +1,218 @@
-import { Sun, Moon, Box } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Search, Moon, Sun, Settings, ArrowUpRight, X } from 'lucide-react';
 import { useAppStore } from '../../stores/appStore';
+import { useStudio, type StudioView } from '../../stores/studio';
+import { selectProject, useProjects } from '../../stores/projects';
+import './navigation.css';
 
-type NavView = 'browse' | 'my-models' | 'settings' | 'lab';
-
-const NAV_TABS: { label: string; view: NavView }[] = [
-  { label: 'Browse', view: 'browse' },
-  { label: 'My Models', view: 'my-models' },
-  { label: 'Lab', view: 'lab' },
-  { label: 'Settings', view: 'settings' },
-];
-
-export default function HeaderBar() {
-  const currentView = useAppStore((s) => s.currentView);
-  const setCurrentView = useAppStore((s) => s.setCurrentView);
-  const selectedModelId = useAppStore(s => s.selectedModelId);
-  const theme = useAppStore((s) => s.settings.theme);
-  const setTheme = useAppStore((s) => s.setTheme);
-
-  const isActive = (view: NavView) =>
-    currentView === view || (currentView === 'model-detail' && view === 'browse');
-
-  function handleNavClick(view: NavView) {
-    setCurrentView(view);
-  }
-
-  function toggleTheme() {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    document.documentElement.setAttribute('data-theme', next);
-  }
-
+const primary = [
+  ['projects', 'Projects'],
+  ['browse', 'Discover'],
+  ['playground', 'Playground'],
+  ['datasets', 'Datasets'],
+  ['lab', 'Model Lab'],
+  ['arena', 'Arena'],
+  ['experiments', 'Experiments'],
+  ['explore', 'Explore'],
+] as const;
+const tools = [
+  ['my-models', 'Model library'],
+  ['preferences', 'Preference training'],
+  ['portable', 'GPU bundles'],
+  ['deploy', 'Deploy'],
+] as const;
+const destinations = [...primary, ...tools, ['settings', 'Settings']] as const;
+function Mark() {
   return (
-    <header
-      style={{
-        height: '48px',
-        minHeight: '48px',
-        backgroundColor: 'var(--bg-secondary)',
-        borderBottom: '1px solid var(--border)',
-        display: 'flex',
-        alignItems: 'center',
-        padding: '0 var(--space-lg)',
-        gap: 'var(--space-lg)',
-        userSelect: 'none',
-        flexShrink: 0,
-      }}
-    >
-      {/* Logo */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 'var(--space-sm)',
-          fontFamily: '"JetBrains Mono", monospace',
-          fontSize: '16px',
-          fontWeight: 500,
-          color: 'var(--accent-primary)',
-          letterSpacing: '-0.02em',
-          flexShrink: 0,
-        }}
-      >
-        <Box size={18} strokeWidth={1.5} color="var(--accent-primary)" />
-        HuggingBox
-      </div>
-
-      {/* Nav tabs */}
-      <nav
-        style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-xs)', flex: 1 }}
-        aria-label="Main navigation"
-      >
-        {selectedModelId && currentView !== 'model-detail' && <button className="return-workspace" onClick={() => useAppStore.getState().navigateToModel(selectedModelId)}>Return to workspace</button>}
-        {NAV_TABS.map(({ label, view }) => (
+    <svg viewBox="0 0 40 40" className="hb-symbol" aria-hidden="true">
+      {[0, 60, 120].map((angle) => (
+        <ellipse
+          key={angle}
+          cx="20"
+          cy="20"
+          rx="18"
+          ry="8.3"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          transform={`rotate(${angle} 20 20)`}
+        />
+      ))}
+      <circle cx="20" cy="20" r="3.1" fill="currentColor" />
+    </svg>
+  );
+}
+export default function HeaderBar() {
+  const current = useAppStore((s) => s.currentView),
+    model = useAppStore((s) => s.selectedModelId),
+    theme = useAppStore((s) => s.settings.theme);
+  const projects = useProjects((s) => s.projects),
+    active = useStudio((s) => s.projectId);
+  const dialog = useRef<HTMLDialogElement>(null),
+    input = useRef<HTMLInputElement>(null),
+    menu = useRef<HTMLDetailsElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  const [q, query] = useState('');
+  const matches = destinations.filter(([id, title]) =>
+    (title + ' ' + id).toLowerCase().includes(q.trim().toLowerCase()),
+  );
+  function close() {
+    if (menu.current) menu.current.open = false;
+    dialog.current?.close();
+  }
+  function jump() {
+    close();
+    query('');
+    dialog.current?.showModal();
+    input.current?.focus();
+  }
+  function go(id: StudioView) {
+    close();
+    useAppStore.getState().setCurrentView(id);
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        jump();
+      }
+      if (e.key === 'Escape' && menu.current?.open) {
+        menu.current.open = false;
+        menu.current.querySelector('summary')?.focus();
+      }
+    }
+    function dismiss(e: Event) {
+      if (menu.current && !menu.current.contains(e.target as Node)) menu.current.open = false;
+    }
+    window.addEventListener('keydown', key);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      window.removeEventListener('keydown', key);
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, []);
+  useEffect(() => {
+    nav.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [current]);
+  const tool = tools.find(([id]) => id === current);
+  return (
+    <>
+      <header className="hb-mast">
+        <div className="hb-bar">
+          <button className="hb-brand" onClick={() => go('projects')}>
+            <Mark />
+            HuggingBox
+          </button>
+          <label className="hb-switch">
+            <select
+              aria-label="Active project"
+              value={active}
+              onChange={(e) => {
+                if (selectProject(e.target.value)) go('projects');
+              }}
+            >
+              {projects
+                .filter((p) => !p.archived)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+            </select>
+            <ChevronDown />
+          </label>
+          {model && (
+            <button
+              className="hb-return"
+              title={model}
+              onClick={() => useAppStore.getState().navigateToModel(model)}
+            >
+              <span>{model.split('/').pop()}</span>
+              <ArrowUpRight />
+            </button>
+          )}
+          <button className="hb-jump" onClick={jump}>
+            <Search />
+            Jump to <kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} K</kbd>
+          </button>
           <button
-            key={view}
-            onClick={() => handleNavClick(view)}
-            aria-current={isActive(view) ? 'page' : undefined}
-            style={{
-              height: '48px',
-              padding: '0 var(--space-md)',
-              background: 'none',
-              border: 'none',
-              borderBottom: isActive(view)
-                ? '2px solid var(--accent-primary)'
-                : '2px solid transparent',
-              borderTop: '2px solid transparent',
-              color: isActive(view) ? 'var(--text-primary)' : 'var(--text-secondary)',
-              fontFamily: '"JetBrains Mono", monospace',
-              fontSize: '13px',
-              fontWeight: 500,
-              cursor: 'pointer',
-              transition: 'color 100ms, border-bottom-color 100ms',
-              display: 'flex',
-              alignItems: 'center',
-              borderRadius: 0,
-            }}
-            onMouseEnter={(e) => {
-              if (!isActive(view))
-                (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-primary)';
-            }}
-            onMouseLeave={(e) => {
-              if (!isActive(view))
-                (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-secondary)';
-            }}
+            className="hb-icon"
+            aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' mode'}
+            onClick={() => useAppStore.getState().setTheme(theme === 'dark' ? 'light' : 'dark')}
           >
-            {label}
+            {theme === 'dark' ? <Sun /> : <Moon />}
+          </button>
+          <button
+            className="hb-icon"
+            aria-current={current === 'settings' ? 'page' : undefined}
+            aria-label="Settings"
+            onClick={() => go('settings')}
+          >
+            <Settings />
+          </button>
+        </div>
+        <div className="hb-navigation">
+          <nav aria-label="Main navigation" ref={nav}>
+            {primary.map(([id, title]) => (
+              <button
+                key={id}
+                aria-current={
+                  current === id || (id === 'browse' && current === 'model-detail') ? 'page' : undefined
+                }
+                onClick={() => go(id)}
+              >
+                {title}
+              </button>
+            ))}
+          </nav>
+          <details ref={menu}>
+            <summary className={tool ? 'is-active' : ''}>
+              {tool?.[1] || 'Tools'} <ChevronDown />
+            </summary>
+            <div>
+              {tools.map(([id, title]) => (
+                <button
+                  key={id}
+                  aria-current={current === id ? 'page' : undefined}
+                  onClick={() => go(id)}
+                >
+                  {title}
+                  <ArrowUpRight />
+                </button>
+              ))}
+            </div>
+          </details>
+        </div>
+      </header>
+      <dialog ref={dialog} aria-label="Jump to workspace" className="hb-dialog">
+        <div>
+          <Search />
+          <input
+            ref={input}
+            aria-label="Find a workspace"
+            placeholder="Find a workspace"
+            value={q}
+            onChange={(e) => query(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && matches[0]) go(matches[0][0]);
+            }}
+          />
+          <button onClick={close} aria-label="Close">
+            <X />
+          </button>
+        </div>
+        {matches.map(([id, title]) => (
+          <button key={id} onClick={() => go(id)}>
+            {title}
+            <ArrowUpRight />
           </button>
         ))}
-      </nav>
-
-      {/* Theme toggle */}
-      <button
-        onClick={toggleTheme}
-        aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-        style={{
-          width: '36px',
-          height: '36px',
-          background: 'none',
-          border: 'none',
-          borderRadius: '4px',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: 'var(--text-secondary)',
-          transition: 'background-color 100ms, color 100ms',
-          flexShrink: 0,
-        }}
-        onMouseEnter={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'var(--bg-tertiary)';
-          (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-primary)';
-        }}
-        onMouseLeave={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent';
-          (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-secondary)';
-        }}
-      >
-        {theme === 'dark' ? (
-          <Sun size={18} strokeWidth={1.5} />
-        ) : (
-          <Moon size={18} strokeWidth={1.5} />
-        )}
-      </button>
-    </header>
+        {matches.length === 0 && <p>No matching workspace</p>}
+      </dialog>
+    </>
   );
 }
